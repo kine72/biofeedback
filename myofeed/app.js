@@ -157,7 +157,7 @@ const store = { get(k,d){ try{ const v=BFStore.getItem("myofeed."+k); return v?J
 const RATES = {5:200,10:100,20:50,25:40,50:20};
 const settings = Object.assign({ rate:20, smooth:0.35, sound:true, sonify:false, keepAlive:true, debug:false, lo:40, hi:70, goal:"reach", labelA:"Capteur A", labelB:"Capteur B",
   seriesReps:5, seriesHold:45, seriesRest:90, seriesSets:1, seriesSetRest:120, rocketProfile:"plateaux", rocketWidth:12, rocketDur:60,
-  calTrials:1, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
+  calTrials:1, endRest:120, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
 if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; settings.v2=true; store.set("settings",settings); }
 const saveSettings=()=>store.set("settings",settings);
 
@@ -254,7 +254,7 @@ async function reconnectLast(){ const p=await knownPort(); if(!p){ connectSensor
 let lastAct=Date.now(), hiddenAt=0, hideT=null;
 ["pointerdown","keydown"].forEach(ev=>addEventListener(ev,()=>lastAct=Date.now(),true));
 const busy=()=>series.running||rocket.running||!!recorder.cur||cal.active||(typeof game!=="undefined"&&game.running);
-document.addEventListener("visibilitychange",()=>{ if(document.hidden){ hiddenAt=Date.now(); clearTimeout(hideT); hideT=setTimeout(()=>releaseAll("appli en arrière-plan"),busy()?60000:5000); }
+document.addEventListener("visibilitychange",()=>{ if(document.hidden){ hiddenAt=Date.now(); clearTimeout(hideT); hideT=setTimeout(()=>releaseAll("appli en arrière-plan"),busy()?300000:5000); }
   else { clearTimeout(hideT); if(settings.pinHash&&hiddenAt&&Date.now()-hiddenAt>settings.lockMin*60000) lockApp(); hiddenAt=0; } });
 addEventListener("pagehide",()=>{ for(const s of S){ if(s.state==="on"&&s.dev instanceof SerialDevice){ s.intentional=true; try{ s.dev.writer.write(new Uint8Array([9,0])); }catch(_){} try{ s.dev.port.close(); }catch(_){} } } });
 setInterval(()=>{ const sig=S.some(s=>s.state==="on"&&s.pct>20&&s.mvc); if(sig) lastAct=Date.now(); if(S.some(s=>s.state==="on"&&s.dev instanceof SerialDevice)&&!busy()&&Date.now()-lastAct>settings.idleMin*60000) releaseAll(settings.idleMin+" min sans activité"); },20000);
@@ -625,7 +625,7 @@ function seriesTick(dt){
   } else if(ph==="hold"){
     const c=series.cur; const rep={rep:series.k, set:series.set, seuil:c.lo, peak:+c.peak.toFixed(1), mean:+(c.sum/Math.max(1,c.n)).toFixed(1), inT:+(c.in/Math.max(1,c.n)*100).toFixed(0)}; rep.ok=rep.inT>=60; series.reps.push(rep); saveDraft();
     if(rep.ok){ audio.success(); spawn(W*0.5,H*0.45,"#22c55e",50,7); } else audio.fail();
-    if(series.k>=totalReps()){ if(settings.endCmv&&s.mvc){ setPhase("endprep",Math.min(30,Math.max(10,settings.seriesRest))); } else stopSeries(true); return; }
+    if(series.k>=totalReps()){ if(settings.endCmv&&s.mvc){ setPhase("endprep",settings.endRest||120); } else stopSeries(true); return; }
     const lastOfSet=series.k%settings.seriesReps===0;
     const due=s.mvc&&(settings.ctrl==="set"?(lastOfSet&&settings.seriesSets>1):(+settings.ctrl>0&&series.k%(+settings.ctrl)===0));
     series.nextRest=lastOfSet?settings.seriesSetRest:settings.seriesRest; series.nextRestPh=lastOfSet?"setrest":"rest";
@@ -637,7 +637,7 @@ function seriesTick(dt){
     const goRest=()=>{ series.paused=false; setPhase(series.nextRestPh,restLeft); };
     if(d<=-settings.ctrlDrop){ series.paused=true;
       choice(`<h2 style="color:var(--bad)">Baisse de ${Math.abs(d).toFixed(0)} %</h2><p>Activation maximale ${(val*1000).toFixed(0)} µV contre ${(ref*1000).toFixed(0)} µV au départ : au-delà du seuil d'alerte (${settings.ctrlDrop} %). Fatigue, ou électrode qui a bougé ?</p>`,
-        [["Continuer",goRest],["Alléger (−10 %)",()=>{ adjust(-10); c.decision="allégé −10 %"; goRest(); }],["Arrêter l'exercice",()=>{ c.decision="arrêt"; series.paused=false; if(settings.endCmv) setPhase("endprep",10); else stopSeries(false); },"danger"]]);
+        [["Continuer",goRest],["Alléger (−10 %)",()=>{ adjust(-10); c.decision="allégé −10 %"; goRest(); }],["Arrêter l'exercice",()=>{ c.decision="arrêt"; series.paused=false; if(settings.endCmv) setPhase("endprep",settings.endRest||120); else stopSeries(false); },"danger"]]);
     } else if(d>=settings.ctrlRise){ series.paused=true;
       choice(`<h2 style="color:var(--ok)">Hausse de ${d.toFixed(0)} %</h2><p>Activation maximale ${(val*1000).toFixed(0)} µV contre ${(ref*1000).toFixed(0)} µV au départ : l'inhibition se lève ?</p><p>Avec la nouvelle référence, le même seuil de ${settings.lo} % demandera plus d'activation.</p>`,
         [["Garder la référence",goRest],["Nouvelle référence",()=>{ s.mvc=val; store.set(calKey(s),{rest:s.rest,mvc:s.mvc,centered:s.centered,date:Date.now()}); c.decision="nouvelle réf."; goRest(); },"primary"]]);
@@ -645,7 +645,7 @@ function seriesTick(dt){
   } else if(ph==="endprep"){ series.buf=[]; audio.beep(990,0.25); setPhase("end",4);
   } else if(ph==="end"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest), ref=series.startMvc||s.mvc; series.endCmv={val,pct:ref?val/ref*100:0}; stopSeries(true); }
 }
-function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(settings.goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"CMV de fin : relâchez":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?"REPOS (série)":"REPOS"; }
+function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(settings.goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?"REPOS (série)":"REPOS"; }
 function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   const v=settings.seriesView; if(v==="wall"||v==="garden"){ (v==="wall"?drawWallS:drawGardenS)(dt); seriesHud(); return; }
@@ -897,6 +897,7 @@ function renderAside(){
     h+=`<div class="card"><label style="margin-top:0">CMV de contrôle pendant la série</label><select id="selCtrl">${[["0","Non"],["set","Après chaque série"],["1","Après chaque répétition"],["2","Toutes les 2 rép."],["3","Toutes les 3 rép."]].map(([v,l])=>`<option value="${v}" ${settings.ctrl===v?"selected":""}>${l}</option>`).join("")}</select>
       <div class="row"><div><label>Alerte si baisse &gt; %</label><input type="number" id="nDrop" min="5" max="50" value="${settings.ctrlDrop}"></div><div><label>Nouvelle réf. si hausse &gt; %</label><input type="number" id="nRise" min="3" max="50" value="${settings.ctrlRise}"></div></div>
       <div class="toggle"><span>CMV de fin comparée au départ</span><button class="sw ${settings.endCmv?"on":""}" data-sw="endCmv"></button></div>
+      ${settings.endCmv?`<label>Pause avant la CMV de fin</label><div class="seg" id="endRestSeg">${[90,120].map(v=>`<button data-er="${v}" class="${settings.endRest===v?"on":""}">${v} s</button>`).join("")}</div><input type="number" id="nEndRest" min="10" max="600" value="${settings.endRest}" style="margin-top:6px">`:""}
       <p class="small muted">Contrôle et CMV de fin nécessitent une calibration. Sans CMV calibrée, ils sont ignorés.</p></div>`;
     h+=`<p class="small muted">Une rép. est réussie si ≥ 60 % du maintien est passé ${settings.goal==="above"?"au-dessus du seuil":"dans la cible"}.</p>`;
     if(series.reps.length){ h+=`<div class="card"><table><tr><th>#</th><th>Seuil</th><th>Pic</th><th>Moy.</th><th>Cible</th></tr>${series.reps.map(r=>`<tr><td>${r.rep} ${r.ok?"★":""}</td><td>${r.seuil}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT}%</td></tr>`).join("")}</table></div>`; }
@@ -942,6 +943,8 @@ function bindAside(){
   on("nSetRest","change",e=>{ settings.seriesSetRest=clamp(+e.target.value,5,900); saveSettings(); });
   on("selPreset","change",e=>{ const x=PRESETS[+e.target.value]; if(!x) return; Object.assign(settings,x[1]); saveSettings(); renderAside(); toast("Préréglage : "+x[0]); });
   on("selCtrl","change",e=>{ settings.ctrl=e.target.value; saveSettings(); });
+  document.querySelectorAll("#endRestSeg button").forEach(b=>b.onclick=()=>{ settings.endRest=+b.dataset.er; saveSettings(); renderAside(); });
+  on("nEndRest","change",e=>{ settings.endRest=clamp(+e.target.value||120,10,600); saveSettings(); renderAside(); });
   on("nDrop","change",e=>{ settings.ctrlDrop=clamp(+e.target.value,5,50); saveSettings(); });
   on("nRise","change",e=>{ settings.ctrlRise=clamp(+e.target.value,3,50); saveSettings(); });
   document.querySelectorAll("#viewSeg button").forEach(b=>b.onclick=()=>{ settings.seriesView=b.dataset.v; saveSettings(); renderAside(); });

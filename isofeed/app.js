@@ -22,7 +22,7 @@ const PARAM_DEFS=[["reps","Répétitions",1,50,1],["sets","Séries",1,10,1],["wo
 
 /* ============ Stockage ============ */
 const KEY="isofeed_v1";
-const DEF_SETTINGS={unit:"N",idleMin:5,lockMin:5,pinHash:"",cons:"Poussez le plus fort et le plus vite possible, et maintenez jusqu'à mon signal.",smooth:0.5,invert:false,demo:false,demoAuto:true,trials:1,trialDur:5,trialRest:30,autoTare:true,beep:true,voice:true,zoneSnd:false,debug:false,view:"curve",lastProto:"b-rio",gameLvl:2,allDevices:false,ctrl:"0",ctrlDrop:15,ctrlRise:10};
+const DEF_SETTINGS={unit:"N",postRest:120,idleMin:5,lockMin:5,pinHash:"",cons:"Poussez le plus fort et le plus vite possible, et maintenez jusqu'à mon signal.",smooth:0.5,invert:false,demo:false,demoAuto:true,trials:1,trialDur:5,trialRest:30,autoTare:true,beep:true,voice:true,zoneSnd:false,debug:false,view:"curve",lastProto:"b-rio",gameLvl:2,allDevices:false,ctrl:"0",ctrlDrop:15,ctrlRise:10};
 let DB;
 function load(){try{DB=JSON.parse(BFStore.getItem(KEY))}catch(e){DB=null}
  DB=Object.assign({patients:[],protocols:[],sessions:[],games:[],evals:[],current:null,settings:{}},DB||{});
@@ -193,7 +193,7 @@ function hideBanner(){$("#conBanner").style.display="none"}
 let lastAct=Date.now(),hiddenAt=0,hideTimer=null;
 ["pointerdown","keydown"].forEach(ev=>addEventListener(ev,()=>lastAct=Date.now(),true));
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){hiddenAt=Date.now();const busy=RUN.active||EV.rec;clearTimeout(hideTimer);hideTimer=setTimeout(()=>releaseSensor("appli en arrière-plan"),busy?60000:5000)}
+  if(document.hidden){hiddenAt=Date.now();const busy=RUN.active||EV.rec;clearTimeout(hideTimer);hideTimer=setTimeout(()=>releaseSensor("appli en arrière-plan"),busy?300000:5000)}
   else{clearTimeout(hideTimer);if(S().pinHash&&hiddenAt&&Date.now()-hiddenAt>S().lockMin*60000)lockApp();hiddenAt=0;
     if(DEV.mode==="off"&&DEV.released&&!$("#lockScr").classList.contains("on"))showBanner(`Capteur libéré (${DEV.released}).`,"",[["↻ Reconnecter",reconnectLast]])}});
 addEventListener("pagehide",()=>{if(DEV.mode==="ble"){DEV.intentional=true;try{DEV.ctrl&&DEV.ctrl.writeValue(new Uint8Array([CMD.STOP,0]))}catch(e){}try{DEV.dev.gatt.disconnect()}catch(e){}}});
@@ -449,6 +449,8 @@ function renderSessionSetup(){
    <label>Feedback</label><div class="seg" id="sMode"><button data-md="seuil" class="${modeOf(SESS_P)==="seuil"?"on":""}">Seuil : vert au-dessus, rouge en dessous</button><button data-md="zone" class="${modeOf(SESS_P)==="zone"?"on":""}">Zone ± tolérance</button></div>`;
   $$("#sMode button").forEach(b=>b.onclick=()=>{SESS_P.mode=b.dataset.md;renderSessionSetup()});
   $$("#sTrials button").forEach(b=>{b.classList.toggle("on",+b.dataset.t===(S().trials>1?3:1));b.onclick=()=>{S().trials=+b.dataset.t;save();renderSessionSetup()}});
+  $$("#sPostRest button").forEach(b=>{b.classList.toggle("on",+b.dataset.r===S().postRest);b.onclick=()=>{S().postRest=+b.dataset.r;save();renderSessionSetup()}});
+  $("#sPostRestN").value=S().postRest;$("#sPostRestN").onchange=e=>{S().postRest=clamp(+e.target.value||120,10,600);save();renderSessionSetup()};
   $("#sCtrl").value=S().ctrl;$("#sCtrl").onchange=e=>{S().ctrl=e.target.value;save()};
   $("#sCtrlDrop").value=S().ctrlDrop;$("#sCtrlDrop").onchange=e=>{S().ctrlDrop=clamp(+e.target.value||15,5,50);save()};
   $("#sCtrlRise").value=S().ctrlRise;$("#sCtrlRise").onchange=e=>{S().ctrlRise=clamp(+e.target.value||10,3,50);save()};
@@ -567,7 +569,7 @@ async function runExercise(p,ref,sess){
       else{say("Relâchez");await phase("rest",restLeft,{skippable:true,label:"Repos",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()} · dernière : ${msg}`})}}
   }}
   RUN.target=null;RUN.adjustable=false;showAdj();
-  if($("#sPost").checked){await phase("rest",Math.min(60,Math.max(15,p.rest)),{skippable:true,label:"Repos avant CMV de fin",info:"Comparaison avec la CMV de départ ensuite"})}
+  if($("#sPost").checked){say("Repos");await phase("rest",S().postRest||120,{skippable:true,label:"Pause avant la CMV de fin",info:"Capteur connecté · restez en place, même position · comparaison avec la CMV de départ ensuite"})}
 }
 async function controlCMV(sess,k){
   const st=S(),refPk=sess.pre?.best?.peak||RUN.ref,keep=RUN.forceView,adj=RUN.adjustable;
