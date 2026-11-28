@@ -2,7 +2,8 @@
 
 Applis web installables (Chrome Android) pour le cabinet :
 - `isofeed/` : Tindeq Progressor (biofeedback isométrique, évaluation, jeux)
-- `myofeed/` : EMG muscleBAN PLUX (biofeedback, séries, jeux)
+- `myofeed/` : EMG muscleBAN PLUX (biofeedback, séries, AMI flash/maintenu, jeux)
+- `reaction/` : stimuli aléatoires pour le travail de réaction (couleurs, chiffres, flèches, lettres, sons), sans capteur
 
 Les données patients restent sur l'appareil, jamais dans ce dépôt.
 Mise en ligne : Settings › Pages › Deploy from a branch › `main` / `(root)`.
