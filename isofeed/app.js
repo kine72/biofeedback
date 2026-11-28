@@ -564,9 +564,11 @@ async function runExercise(p,ref,sess){
     if(lastAll)break outer;
     let restLeft=lastRep?p.setRest:p.rest;
     const due=ctrl==="set"?lastRep:(+ctrl>0&&k%(+ctrl)===0);
-    if(due){const t0=now();const res=await controlCMV(sess,k);restLeft=Math.max(5,restLeft-(now()-t0));if(res==="stop"){RUN.nextIsWork=false;break outer}}
-    if(restLeft>0){if(lastRep){say("Repos");await phase("setrest",restLeft,{skippable:true,label:"Repos entre séries",info:`Série ${s+2}/${p.sets} ensuite`})}
-      else{say("Relâchez");await phase("rest",restLeft,{skippable:true,label:"Repos",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()} · dernière : ${msg}`})}}
+    const cm=due?" · CMV de contrôle à la fin du repos":"";
+    if(restLeft>0){if(lastRep){say("Repos");await phase("setrest",restLeft,{skippable:true,label:"Repos entre séries",info:`Série ${s+2}/${p.sets} ensuite${cm}`})}
+      else{say("Relâchez");await phase("rest",restLeft,{skippable:true,label:"Repos",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()} · dernière : ${msg}${cm}`})}}
+    if(due){const res=await controlCMV(sess,k);if(res==="stop"){RUN.nextIsWork=false;break outer}
+      RUN.nextIsWork=true;await phase("prep",5,{skippable:true,label:"Préparation",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()}`})}
   }}
   RUN.target=null;RUN.adjustable=false;showAdj();
   if($("#sPost").checked){say("Repos");await phase("rest",S().postRest||120,{skippable:true,label:"Pause avant la CMV de fin",info:"Capteur connecté · restez en place, même position · comparaison avec la CMV de départ ensuite"})}
@@ -574,7 +576,7 @@ async function runExercise(p,ref,sess){
 async function controlCMV(sess,k){
   const st=S(),refPk=sess.pre?.best?.peak||RUN.ref,keep=RUN.forceView,adj=RUN.adjustable;
   RUN.forceView="cmv";RUN.cmvRecord=0;RUN.cmvPrev=refPk;RUN.cmvPrevLbl="Départ :";RUN.adjustable=false;showAdj();
-  await phase("cd",3,{label:"CMV de contrôle",info:`après la répétition ${k} · relâchez`});
+  await phase("cd",3,{label:"CMV de contrôle",info:`après le repos qui suit la répétition ${k} · relâchez`});
   if(st.autoTare)tare(true);
   say("Contrôle, tirez fort !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=true;RUN.pullPeak=0;
   const pre=SIG.buf.slice(-10).map(x=>[x[0],x[1]-SIG.offset]);const r=recStart();r.push(...pre);
