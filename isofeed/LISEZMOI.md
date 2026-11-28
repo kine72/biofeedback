@@ -9,6 +9,11 @@ Une appli web installable sur la tablette Android. Elle se connecte au Progresso
 
 Le Bluetooth ne fonctionne pas si on ouvre le fichier `index.html` directement sur la tablette : il faut passer par l'adresse https.
 
+## Dossier de données
+Au premier lancement, l'appli demande où ranger ses données : choisis ou crée un dossier **Biofeedback**, par exemple dans Documents. Isofeed et Myofeed partagent ce dossier, chacune dans son sous-dossier. Android redemande parfois l'autorisation au démarrage : touche alors la bannière « 📁 Toucher ici pour autoriser… ». L'état du dossier s'affiche dans ⚙ Réglages › Dossier de données. Une copie reste toujours dans l'appli.
+
+Adresse : https://kine72.github.io/biofeedback/
+
 ## Au démarrage
 L'écran d'accueil propose : **Connecter le Tindeq**, **Reconnecter Progressor_…** (sans repasser par la liste, quand Chrome a mémorisé le capteur), **Mode démo**, ou continuer sans capteur. Si un code d'accès est défini, il est demandé avant.
 

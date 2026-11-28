@@ -19,6 +19,11 @@ C'était dû au fichier d'installation de la v2 (plein écran forcé, orientatio
 2. ouvre l'adresse dans Chrome et recharge la page deux fois ;
 3. menu ⋮ › **Installer l'application** (ou Ajouter à l'écran d'accueil).
 
+## Dossier de données
+Au premier lancement, l'appli demande où ranger ses données : choisis ou crée un dossier **Biofeedback**, par exemple dans Documents. Isofeed et Myofeed partagent ce dossier, chacune dans son sous-dossier. Android redemande parfois l'autorisation au démarrage : touche alors la bannière « 📁 Toucher ici pour autoriser… ». L'état du dossier s'affiche dans ⚙ Réglages › Dossier de données. Une copie reste toujours dans l'appli.
+
+Adresse : https://kine72.github.io/biofeedback/
+
 ## Démarrage
 - Première fois : appaire le muscleBAN dans Android › Bluetooth (code PIN souvent **1234**).
 - L'écran d'accueil propose **Connecter le muscleBAN**, **Reconnecter le dernier muscleBAN** (sans repasser par la liste, quand Chrome a mémorisé le capteur), **Mode démo** ou continuer sans capteur.
