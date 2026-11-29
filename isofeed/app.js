@@ -28,7 +28,7 @@ function load(){try{DB=JSON.parse(BFStore.getItem(KEY))}catch(e){DB=null}
  DB=Object.assign({patients:[],protocols:[],sessions:[],games:[],evals:[],current:null,settings:{}},DB||{});
  DB.settings=Object.assign({},DEF_SETTINGS,DB.settings);
  if(!DB.settings.v2){DB.settings.trials=1;DB.settings.v2=true}
- if(!DB.settings.v3){DB.settings.unit="N";DB.settings.v3=true}
+ if(!DB.settings.v3){DB.settings.unit="N";DB.settings.v3=true};if(!DB.settings.v4){DB.settings.view="big";DB.settings.v4=true}
  if(!DB.patients.length){DB.patients.push({id:uid(),name:"Patient test",weight:""});}
  if(!DB.patients.find(p=>p.id===DB.current))DB.current=DB.patients[0].id;}
 function save(){try{BFStore.setItem(KEY,JSON.stringify(DB))}catch(e){toast("⚠ Stockage plein : faites une sauvegarde puis supprimez d'anciennes séances.")}}
@@ -247,14 +247,14 @@ const RUN={active:false,phase:"",t0:0,dur:0,paused:false,pauseT:0,resolve:null,a
   elapsed(){return (this.paused?this.pauseT:now())-this.t0},remaining(){return Math.max(0,this.dur-this.elapsed())}};
 class Abort extends Error{}
 function phase(name,dur,opts={}){RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
-  $("#rSkip").style.display=RUN.skippable?"":"none";
+  $("#rSkip").style.display=RUN.skippable?"":"none";$("#rSkip").textContent=/rest/.test(name)?"⏭ Passer le repos":"⏭ Passer";
   return new Promise(res=>{RUN.resolve=res}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
   return new Promise(res=>{RUN.choice=v=>{RUN.choice=null;res(v)};RUN.resolve=()=>res("abort")}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function hideSide(){const e=$("#rSide");e.style.display="none";e.innerHTML=""}
-function openRunner(views){RUN.sMax=0;RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;FX.fall=[];FX.drops=[];RUN.adjustable=false;RUN.info="";showAdj();RUN.active=true;RUN.aborted=false;RUN.trace=[];$("#runner").classList.add("on");hideSide();$("#rMsg").textContent="";
-  $("#rView").innerHTML=views.map(v=>`<button data-m="${v[0]}">${v[1]}</button>`).join("");
-  $$("#rView button").forEach(b=>{b.classList.toggle("on",b.dataset.m===RUN.view);b.onclick=()=>{RUN.view=b.dataset.m;if(["curve","gauge","balloon","river","wall","garden"].includes(RUN.view)){S().view=RUN.view;save()}$$("#rView button").forEach(x=>x.classList.toggle("on",x===b))}});
+function openRunner(views){RUN.sMax=0;RUN.bigPk=0;RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;FX.fall=[];FX.drops=[];RUN.adjustable=false;RUN.info="";showAdj();RUN.active=true;RUN.aborted=false;RUN.trace=[];$("#runner").classList.add("on");hideSide();$("#rMsg").textContent="";
+  $("#rView").innerHTML=`<select id="rViewSel" aria-label="Affichage">${views.map(v=>`<option value="${v[0]}" ${v[0]===RUN.view?"selected":""}>Affichage : ${v[1]}</option>`).join("")}</select>`;
+  $("#rViewSel").onchange=e=>{RUN.view=e.target.value;if(["big","simple","curve","gauge","balloon","river","wall","garden"].includes(RUN.view)){S().view=RUN.view;save()}};
   $("#rView").style.display=views.length>1?"":"none";
   wakeLock(true);resizeCanvas();}
 function closeRunner(){RUN.active=false;RUN.phase="";$("#runner").classList.remove("on");$("#flash").style.display="none";wakeLock(false);for(const r of [...SIG.recs])SIG.recs.delete(r)}
@@ -301,7 +301,8 @@ function drawFrame(){
   R.curMax=scaleMax();while(R.trace.length&&R.trace[0][0]<t-12)R.trace.shift();
   CX.clearRect(0,0,CW,CH);
   const v=R.forceView||R.view;
-  if(v==="cmv")drawCmv(f);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
+  {const bv=v==="big"||v==="simple";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
+  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
   drawConfetti();
   // son hors zone
   if(R.phase==="work"&&R.target&&S().zoneSnd&&R.elapsed()>1.2&&R.pattern!=="explosif"){const inz=inZ(p,R.target(R.elapsed()));if(!inz&&FX.lastZone)beep(300,0.08,0.12);FX.lastZone=inz}
@@ -342,6 +343,36 @@ function drawBand(up,dn,river){CX.beginPath();up.forEach((q,i)=>i?CX.lineTo(q[0]
   if(river){CX.fillStyle="#2a7fd4";CX.fill();CX.strokeStyle="#c8a96b";CX.lineWidth=5;CX.stroke()}else{CX.fillStyle="rgba(61,220,132,.22)";CX.fill();CX.strokeStyle="rgba(61,220,132,.7)";CX.lineWidth=1.5;CX.stroke()}}
 function drawKayak(x,y,ok){CX.save();CX.translate(x,y);CX.fillStyle=ok===null?"#ffb020":ok?"#3ddc84":"#ff5a5f";CX.beginPath();CX.ellipse(0,0,26,8,0,0,7);CX.fill();CX.fillStyle="#222";CX.beginPath();CX.arc(0,-6,6,0,7);CX.fill();
   CX.strokeStyle="#ddd";CX.lineWidth=3;const a=Math.sin(now()*6)*0.6;CX.beginPath();CX.moveTo(-18*Math.cos(a),-6-18*Math.sin(a));CX.lineTo(18*Math.cos(a),-6+18*Math.sin(a));CX.stroke();CX.restore()}
+/* ---- Vues « lisibles à 3 m » : B chiffre + jauge fine, C barre simple ---- */
+const OKC="#3ddc84",BADC="#ff5a5f";
+function fitText(t,maxW,size,weight){let fs=size;CX.font=`${weight||400} ${fs}px system-ui`;while(fs>11&&CX.measureText(t).width>maxW){fs-=1;CX.font=`${weight||400} ${fs}px system-ui`}return fs}
+function bigRest(R){const rem=Math.max(0,R.remaining());const t=rem>=60?Math.floor(rem/60)+":"+String(Math.ceil(rem%60)%60).padStart(2,"0"):String(Math.ceil(rem));
+  CX.textAlign="center";CX.textBaseline="middle";CX.fillStyle="#94A3B8";fitText(R.label||"",CW*0.9,Math.round(CH*0.06),600);CX.fillText(R.label||"",CW/2,CH*0.3);
+  CX.fillStyle="#e8eef4";CX.font=`800 ${Math.round(Math.min(CH*0.36,CW*0.28))}px system-ui`;CX.fillText(R.phase==="choice"?"":t,CW/2,CH*0.58);
+  const inf=typeof R.info==="function"?R.info():(R.info||"");if(inf){CX.fillStyle="#94A3B8";fitText(inf,CW*0.92,Math.round(CH*0.04));CX.fillText(inf,CW/2,CH*0.86)}}
+function bigNumber(p,f,ref,ct,x,y,size){const ok=ct==null?null:inZ(p,ct);CX.textAlign="center";CX.textBaseline="middle";CX.fillStyle=ok==null?"#e8eef4":ok?OKC:BADC;
+  CX.font=`800 ${size}px system-ui`;const txt=ref?Math.round(p)+"":fmtF(f);CX.fillText(txt,x,y);const w=CX.measureText(txt).width;CX.font=`700 ${Math.round(size*0.36)}px system-ui`;CX.textAlign="left";CX.fillText(ref?" %":" "+uF(),x+w/2,y+size*0.12);CX.textAlign="center";return ok}
+function bigSub(p,f,ref,ct,x,y,size){const R=RUN;const parts=[];if(ct!=null)parts.push((RUN.fbMode==="zone"?"cible ":"seuil ")+Math.round(ct)+" %");if(ref)parts.push(fmtF(f)+" "+uF());
+  CX.fillStyle="#94A3B8";CX.font=`${size}px system-ui`;CX.textAlign="center";CX.fillText(parts.join(" · "),x,y);
+  if(R.dur&&R.phase==="work"){const rem=Math.max(0,R.remaining());CX.fillStyle="#e8eef4";CX.font=`800 ${Math.round(size*2.4)}px system-ui`;CX.fillText(rem>=10?String(Math.ceil(rem)):rem.toFixed(1),x,y+size*2.3);CX.fillStyle="#94A3B8";CX.font=`${Math.round(size*0.8)}px system-ui`;CX.fillText("s restantes",x,y+size*3.9)}}
+function drawBig(p,f,ref){const R=RUN,ct=curTarget();
+  if(R.phase!=="work"&&R.phase!=="game"&&!(R.phase==="cd")){bigRest(R);return}
+  if(R.phase==="work"&&p>(R.bigPk||0))R.bigPk=p;
+  const maxP=Math.max(110,(R.curMax||110)),gw=Math.max(36,Math.round(CW*0.05)),gx=Math.round(CW*0.05),top=Math.round(CH*0.08),bot=Math.round(CH*0.92);
+  CX.fillStyle="#1F2B40";CX.fillRect(gx,top,gw,bot-top);
+  const ok=ct==null?null:inZ(p,ct);const y=yOf(p,top,bot,maxP);CX.fillStyle=ok==null?"#2FB3A2":ok?OKC:BADC;CX.fillRect(gx,y,gw,bot-y);
+  if(ct!=null){const yt=yOf(ct,top,bot,maxP);CX.fillStyle="#fff";CX.fillRect(gx-6,yt-2,gw+12,4);CX.fillStyle="#94A3B8";CX.font=`${Math.round(CH*0.035)}px system-ui`;CX.textAlign="left";CX.textBaseline="middle";CX.fillText("seuil",gx+gw+10,yt)}
+  if(R.bigPk){const yp=yOf(R.bigPk,top,bot,maxP);CX.strokeStyle="#94A3B8";CX.setLineDash([6,5]);CX.lineWidth=2;CX.beginPath();CX.moveTo(gx-4,yp);CX.lineTo(gx+gw+4,yp);CX.stroke();CX.setLineDash([]);CX.fillStyle="#94A3B8";CX.textAlign="left";CX.fillText("pic",gx+gw+10,yp)}
+  const cx=gx+gw+(CW-gx-gw)/2,size=Math.round(Math.min(CH*0.4,CW*0.24));
+  bigNumber(p,f,ref,ct,cx,CH*0.36,size);bigSub(p,f,ref,ct,cx,CH*0.62,Math.round(Math.max(14,CH*0.045)))}
+function drawSimple(p,f,ref){const R=RUN,ct=curTarget();
+  if(R.phase!=="work"&&R.phase!=="game"&&!(R.phase==="cd")){bigRest(R);return}
+  const maxP=Math.max(110,(R.curMax||110)),x0=Math.round(CW*0.05),x1=Math.round(CW*0.95),h=Math.round(CH*0.42),y0=Math.round(CH*0.16);
+  CX.fillStyle="#1F2B40";CX.fillRect(x0,y0,x1-x0,h);const ok=ct==null?null:inZ(p,ct);const w=(x1-x0)*clamp(p,0,maxP)/maxP;
+  CX.fillStyle=ok==null?"#2FB3A2":ok?OKC:BADC;CX.fillRect(x0,y0,w,h);
+  if(ct!=null){const xt=x0+(x1-x0)*clamp(ct,0,maxP)/maxP;CX.fillStyle="#fff";CX.fillRect(xt-3,y0-12,6,h+24)}
+  CX.textAlign="center";CX.textBaseline="middle";CX.font=`800 ${Math.round(Math.min(h*0.62,(x1-x0)*0.22))}px system-ui`;CX.fillStyle=ok?"#04201c":"#fff";CX.fillText(ref?Math.round(p)+" %":fmtF(f)+" "+uF(),CW/2,y0+h/2);
+  bigSub(p,f,ref,ct,CW/2,y0+h+CH*0.07,Math.round(Math.max(14,CH*0.045)))}
 function drawGauge(p){const maxP=RUN.curMax||110,top=40,bot=CH-30,w=Math.min(180,CW*0.25),x=CW/2-w/2,ct=curTarget(),tol=RUN.tol||8,zm=RUN.fbMode==="zone";RUN.geo={top,bot,maxP};
   CX.fillStyle="#171e26";CX.fillRect(x,top,w,bot-top);
   if(ct!=null){const y1=zm?yOf(ct+tol,top,bot,maxP):top,y2=yOf(zm?ct-tol:ct,top,bot,maxP);CX.fillStyle="rgba(61,220,132,.3)";CX.fillRect(x-30,y1,w+60,y2-y1);CX.strokeStyle="#3ddc84";CX.lineWidth=2;CX.strokeRect(x-30,y1,w+60,y2-y1)}
@@ -493,7 +524,7 @@ async function startSession(){
   {const pt0=patient();pt0.lastSetup={sid:sess.id,date:Date.now(),zone,side:sSide,protoId:SESS_BASE.id,params:JSON.parse(JSON.stringify(SESS_P)),view:S().view};save()}
   RUN.view=S().view;RUN.ref=0;RUN.tol=p.tol;RUN.intensity=p.intensity;RUN.target=null;RUN.demoMax=36;RUN.demoFatigue=1;
   RUN.fbMode=modeOf(p);RUN.proto={...p};RUN.sess=sess;
-  openRunner([["curve","📈 Courbe"],["gauge","▮ Jauge"],["balloon","🎈 Ballon"],["river","🛶 Rivière"],["wall","🧱 Mur"],["garden","🌱 Jardin"]]);
+  openRunner([["big","🔢 Chiffre + jauge"],["simple","▬ Barre simple"],["curve","📈 Courbe"],["gauge","▮ Jauge"],["balloon","🎈 Ballon"],["river","🛶 Rivière"],["wall","🧱 Mur"],["garden","🌱 Jardin"]]);
   try{
     if($("#sEva").checked)sess.eva.pre=await askEva("Douleur AVANT l'exercice");
     if($("#sPre").checked){sess.pre=await runCMV("CMV pré",last?last.peak:0,last?"Dernière":"");persistSess(sess)}
