@@ -106,6 +106,7 @@ svg text{font-family:system-ui,sans-serif}
   .view{display:none!important}#vReport{display:block!important}
   h3{color:#000}.muted{color:#555}th,td{border-color:#ccc}
 }
+details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:4px 12px;background:var(--bg3)}details.opts>summary{cursor:pointer;padding:10px 0;font-weight:700;color:var(--tx);list-style:none}details.opts>summary::-webkit-details-marker{display:none}details.opts>summary:before{content:"▸ ";color:var(--ac)}details.opts[open]>summary:before{content:"▾ "}
 </style>
 </head>
 <body>
@@ -138,6 +139,7 @@ svg text{font-family:system-ui,sans-serif}
       </div>
       <datalist id="zones"></datalist>
       <p class="small muted" id="sLastCmv"></p><p class="small" id="sResume" style="color:var(--blue)"></p>
+      <details class="opts" id="sOpts"><summary>⚙ Options de la séance <span class="small muted" id="sOptsSum"></span></summary>
       <h3>Mesures</h3>
       <div class="row">
         <label style="display:flex;gap:10px;align-items:center;color:var(--tx);font-size:15px"><input type="checkbox" id="sPre" checked> CMV pré-exercice</label>
@@ -158,6 +160,7 @@ svg text{font-family:system-ui,sans-serif}
         <button data-m="curve">📈 Courbe</button><button data-m="gauge">▮ Jauge</button><button data-m="balloon">🎈 Ballon</button><button data-m="river">🛶 Rivière</button><button data-m="wall">🧱 Mur</button><button data-m="garden">🌱 Jardin</button>
       </div>
       <p class="small muted">Vous pourrez changer d'affichage pendant la séance.</p>
+      </details>
     </div>
     <div class="card">
       <h2>2. Protocole</h2>
@@ -352,7 +355,7 @@ svg text{font-family:system-ui,sans-serif}
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
- join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=10";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=11";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>

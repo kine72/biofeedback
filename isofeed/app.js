@@ -460,6 +460,8 @@ function renderSessionSetup(){
   $("#sReset").disabled=!isModified();
   const tot=SESS_P.sets*SESS_P.reps*SESS_P.work+(SESS_P.sets*(SESS_P.reps-1))*SESS_P.rest+(SESS_P.sets-1)*SESS_P.setRest;
   $("#sSummaryTxt").textContent=`${patient()?.name} · ${$("#sZone").value||"zone ?"} ${sSide!=="-"?sSide:""} · ${SESS_P.name}${isModified()?" (modifié)":""} · exercice ≈ ${Math.round(tot/60)} min ${tot%60?Math.round(tot%60)+" s":""}`;
+  ["#sPre","#sPost","#sEva"].forEach(q=>{if(!$(q)._o){$(q).addEventListener("change",()=>renderSessionSetup());$(q)._o=1}});
+  try{const ct={"0":"pas de contrôle","set":"contrôle après chaque série"}[String(S().ctrl)]||("contrôle toutes les "+S().ctrl+" rép.");$("#sOptsSum").textContent="· "+[($("#sPre").checked?"CMV avant":"")+($("#sPre").checked&&$("#sPost").checked?" et après":$("#sPost").checked?"CMV après":""),(S().trials||1)+" essai"+((S().trials||1)>1?"s":""),ct,($("#sEva").checked?"EVA":"")].filter(Boolean).join(" · ")}catch(e){}
   $$("#sSide button").forEach(b=>b.classList.toggle("on",b.dataset.s===sSide));
   $$("#sView button").forEach(b=>b.classList.toggle("on",b.dataset.m===S().view));
   const last=lastCmv(DB.current,$("#sZone").value,sSide);
