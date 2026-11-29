@@ -2,7 +2,7 @@
    Affiche toute erreur à l'écran et propose un démarrage de secours si l'appli ne répond pas. */
 (function(){
   var errs=[],bar=null,t0=Date.now();
-  function txt(){return "Diagnostic "+document.title+"\n"+navigator.userAgent+"\nURL : "+location.href+"\nDémarrée : "+(window.__appReady?"oui":"NON")+" ("+Math.round((Date.now()-t0)/1000)+" s)\nÉtapes : "+(window.__bootSteps||[]).join(" > ")+"\nAu centre de l'écran : "+top()+"\nErreurs :\n"+(errs.join("\n")||"aucune");}
+  function txt(){return "Diagnostic "+document.title+"\n"+navigator.userAgent+"\nURL : "+location.href+"\nDémarrée : "+(window.__appReady?"oui":"NON")+" ("+Math.round((Date.now()-t0)/1000)+" s)\nModules : diag 10 · stockage "+(window.BF?(window.BF.version||"ANCIEN"):"absent")+" · BFStore "+(window.BFStore?"oui":"non")+" · SW "+(navigator.serviceWorker&&navigator.serviceWorker.controller?"actif":"non")+"\nÉtapes : "+(window.__bootSteps||[]).join(" > ")+"\nAu centre de l'écran : "+top()+"\nErreurs :\n"+(errs.join("\n")||"aucune");}
   function top(){try{var o=[];[[.5,.5],[.5,.2],[.5,.8]].forEach(function(q){var el=document.elementFromPoint(innerWidth*q[0],innerHeight*q[1]);var a=[];while(el&&a.length<3){a.push(el.tagName.toLowerCase()+(el.id?"#"+el.id:"")+(el.className&&typeof el.className=="string"?"."+el.className.split(" ")[0]:""));el=el.parentElement}o.push(a.join("<"))});return o.join(" | ")+" · écran "+innerWidth+"×"+innerHeight}catch(e){return "?"}}
   function show(title){
     if(!document.body){setTimeout(function(){show(title)},300);return}

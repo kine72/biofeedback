@@ -228,7 +228,7 @@
       BFStore.setItem = (k, v) => { mem.set(k, String(v)); try { localStorage.setItem(k, v); } catch (e2) { throw e2; } };
       setTimeout(() => { try { window.bfDiagShow && window.bfDiagShow("⚠ Mode secours : la base de l'appli ne répond pas (" + e.message + "). Les données enregistrées ne sont pas affichées et rien n'est écrit dedans."); } catch (_) {} }, 1500);
     }
-    window.BFStore = BFStore;
+    if (window.__bootLate) return; window.BFStore = BFStore;
     addEventListener("visibilitychange", () => { if (document.hidden) { flushIdb(); if (st.perm === "granted") flushFs(); } });
     addEventListener("pagehide", () => { flushIdb(); });
     setTimeout(async () => {
@@ -240,7 +240,7 @@
   }
 
   window.BF = {
-    boot, renderCard, pick, grant, flush: () => Promise.all([flushIdb(), st.perm === "granted" ? flushFs() : null]),
+    version: "10", boot, renderCard, pick, grant, flush: () => Promise.all([flushIdb(), st.perm === "granted" ? flushFs() : null]),
     ok: () => st.perm === "granted" && !st.lastErr, status: () => ({ ...st, handle: !!st.handle }), loadFromFolder
   };
 })();
