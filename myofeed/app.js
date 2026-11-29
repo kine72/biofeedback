@@ -90,7 +90,7 @@ class SerialDevice{
     while(this.alive&&this.port.readable){
       this.reader=this.port.readable.getReader();
       try{
-        while(true){ const {value,done}=await this.reader.read(); if(done){ this.ended=true; break; } if(value&&value.length){ if(settings.debug) this.log("← "+hex(value.subarray(0,48))+(value.length>48?" …":"")); this.parser.feed(value, f=>this.handle(f)); } }
+        while(true){ const {value,done}=await this.reader.read(); if(done){ this.ended=true; break; } if(value&&value.length){ this.bytes=(this.bytes||0)+value.length; if(settings.debug) this.log("← "+hex(value.subarray(0,48))+(value.length>48?" …":"")); this.parser.feed(value, f=>this.handle(f)); } }
       }catch(e){ this.log("lecture : "+e.message); break; }
       finally{ try{this.reader.releaseLock();}catch(_){} }
       if(this.ended) break;
@@ -113,6 +113,13 @@ class SerialDevice{
   setBat(raw){ const p=batteryPercent(raw); this.battery=p; this.log("batterie brute "+raw+(p!=null?" → "+p.toFixed(0)+" %":"")); }
   async start(div){ this.div=div; this.lastSeq=null; this.lost=0; await this.write(buildStart(1000,[{port:1,nBits:16,chMask:1,div}])); }
   async stop(){ await this.write([9,0]); }
+  async probe(){
+    const L=m=>this.log("🔎 "+m);
+    try{ const inf=this.port.getInfo?this.port.getInfo():{}; L("port : "+JSON.stringify(inf)+" · lecture "+(this.port.readable?"ok":"NON")+" · écriture "+(this.port.writable?"ok":"NON")+" · boucle de lecture "+(this.alive?"active":"arrêtée")); }catch(e){ L("infos port : "+e.message); }
+    const tries=[["batterie PLUX",[4,0]],["arrêt PLUX",[9,0]],["version (0x07)",[7]],["état BITalino (0x0B)",[0x0B]],["démarrage PLUX",null]];
+    for(const [nm,cmd] of tries){ const b0=this.bytes||0; if(cmd) await this.write(cmd); else await this.start(this.div||RATES[settings.rate]); await sleep(1500); L(nm+" → "+((this.bytes||0)-b0)+" octet(s) reçu(s)"); }
+    L("total reçu depuis la connexion : "+(this.bytes||0)+" octet(s)");
+  }
   async disconnect(){
     this.alive=false; clearInterval(this.ka);
     try{ await this.stop(); await sleep(150); }catch(_){}
@@ -1094,7 +1101,7 @@ function openSettings(){
   <div class="row"><div><label>Nom capteur A</label><input type="text" id="lblA" value="${esc(settings.labelA)}"></div><div><label>Nom capteur B</label><input type="text" id="lblB" value="${esc(settings.labelB)}"></div></div>
   <div class="card"><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
   <div class="toggle"><span>Journal détaillé (octets reçus)</span><button class="sw ${settings.debug?"on":""}" data-sw2="debug"></button></div>
-  <div class="small muted" id="diag"></div><div class="log" id="logbox"></div></div>
+  <div class="small muted" id="diag"></div><div class="row" style="margin:6px 0"><button class="ghost" id="btnProbe">🔎 Tester la liaison avec le capteur A</button></div><div class="log" id="logbox"></div></div>
   <div class="card"><b>Sécurité et partage du capteur</b>
     <div class="row"><div><label>Libérer le capteur après inactivité (min)</label><input type="number" id="nIdle" min="1" max="60" value="${settings.idleMin}"></div><div><label>Verrouiller après arrière-plan (min)</label><input type="number" id="nLock" min="1" max="120" value="${settings.lockMin}"></div></div>
     <p class="small">${settings.pinHash?"✓ Code d'accès actif.":"Aucun code d'accès."}</p>
@@ -1109,6 +1116,7 @@ function openSettings(){
   $("#nLock").onchange=e=>{ settings.lockMin=clamp(+e.target.value||5,1,120); saveSettings(); };
   $("#btnPin").onclick=()=>{ $("#setOv").classList.remove("show"); pinMode="set1"; pinBuf=""; $("#pinTitle").textContent="Nouveau code (4 à 8 chiffres)"; $("#pinMsg").textContent=""; renderPin(); $("#lockScr").classList.add("show"); };
   if($("#btnPinDel")) $("#btnPinDel").onclick=()=>{ if(!confirm("Supprimer le code d'accès ?")) return; settings.pinHash=""; saveSettings(); openSettings(); };
+  $("#btnProbe").onclick=async()=>{ const d=S[0]&&S[0].dev; if(!d||!d.probe){ toast("Connectez d'abord le capteur A (pas en démo)."); return; } $("#btnProbe").disabled=true; settings.debug=true; await d.probe(); $("#btnProbe").disabled=false; };
   $("#btnBk").onclick=backupNow; $("#btnRs").onclick=restoreBackup;
   $("#setOv").classList.add("show");
   $("#logbox").textContent=logLines.join("\n");
