@@ -1012,7 +1012,7 @@ function emptyState(){
 let lastT=perf();
 function frame(){
   const now=perf(); const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
-  updateLive(dt); seriesTick(dt); curMax=autoMax();
+  updateLive(dt); seriesTick(dt); timedTick(dt); curMax=autoMax();
   ctx.clearRect(0,0,W,H); ctx.lineWidth=1; ctx.setLineDash([]); ctx.shadowBlur=0; ctx.globalAlpha=1;
   if(mode==="gauge") drawGauge(dt); else if(mode==="curve") drawCurve(); else if(mode==="rocket") drawRocket(dt); else if(mode==="series") drawSeries(dt); else if(mode==="games") drawGame(dt); else if(mode==="ami") drawAmi(dt);
   if(mode!=="bilan") drawParticles(dt);
@@ -1043,6 +1043,9 @@ function renderAside(){
     h+=`<h3>En direct</h3><div class="card" id="liveCard"></div>`;
     h+=`<button class="big ${recorder.cur&&recorder.cur.kind==="free"?"danger":"primary"}" id="btnRec">${recorder.cur&&recorder.cur.kind==="free"?"■ Arrêter l'enregistrement":"● Enregistrer"}</button>`;
     h+=`<button class="ghost" style="width:100%;margin-top:8px" id="btnResetPk">Remettre pic et chrono à zéro</button>`;
+    h+=`<label>⏱ Travail chronométré</label><div class="seg" id="tmSeg">${[10,20,30,45,60,90,120].map(v=>`<button data-t="${v}" class="${(settings.timedDur||30)===v?"on":""}">${v<60?v+" s":(v/60)+" min"}</button>`).join("")}</div>
+      <div class="row" style="margin-top:6px"><div><label>Autre durée (s)</label><input type="number" id="tmCustom" min="5" max="600" value="${settings.timedDur||30}"></div><div><label>Répétitions</label><input type="number" id="tmReps" min="1" max="20" value="${settings.timedReps||1}"></div><div><label>Repos (s)</label><input type="number" id="tmRest" min="0" max="600" value="${settings.timedRest||30}"></div></div>
+      <button class="big ${timed.on?"danger":"primary"}" id="btnTimed" style="margin-top:8px">${timed.on?"■ Arrêter le chrono":"▶ Lancer "+fmtDur(settings.timedDur||30)+((settings.timedReps||1)>1?" × "+settings.timedReps:"")}</button>`;
     if(mode==="curve") h+=`<label>Fenêtre</label><div class="seg" id="winSeg">${[5,10,20,30].map(v=>`<button data-w="${v}" class="${curveWin===v?"on":""}">${v} s</button>`).join("")}</div>`;
     h+=targetControls()+soundControls();
   } else if(mode==="rocket"){
@@ -1106,6 +1109,11 @@ function bindAside(){
   document.querySelectorAll("#winSeg button").forEach(b=>b.onclick=()=>{ curveWin=+b.dataset.w; renderAside(); });
   on("btnRec","click",()=>{ if(recorder.cur&&recorder.cur.kind==="free"){ const a=recorder.end(liveSummary()); toast("Enregistrement ajouté au bilan ("+(a?.duration||0)+" s)"); } else { if(!connected().length) return toast("Aucun capteur connecté."); resetLive(); recorder.begin("free",(mode==="gauge"?"Jauge":"Courbe")+" — enregistrement libre",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); } renderAside(); });
   on("btnResetPk","click",resetLive);
+  document.querySelectorAll("#tmSeg button").forEach(b=>b.onclick=()=>{ settings.timedDur=+b.dataset.t; saveSettings(); renderAside(); });
+  on("tmCustom","change",e=>{ settings.timedDur=clamp(Math.round(+e.target.value||30),5,600); saveSettings(); renderAside(); });
+  on("tmReps","change",e=>{ settings.timedReps=clamp(Math.round(+e.target.value||1),1,20); saveSettings(); renderAside(); });
+  on("tmRest","change",e=>{ settings.timedRest=clamp(Math.round(+e.target.value||0),0,600); saveSettings(); renderAside(); });
+  on("btnTimed","click",()=>{ audio.unlock(); timed.on?stopTimed(true):startTimed(); });
   on("btnRocket","click",()=>{ audio.unlock(); rocket.running?stopRocket(false):startRocket(); });
   on("selProfile","change",e=>{ settings.rocketProfile=e.target.value; saveSettings(); });
   on("rw","input",e=>{ settings.rocketWidth=+e.target.value; $("#vw").textContent=settings.rocketWidth; saveSettings(); });
@@ -1137,6 +1145,34 @@ function bindAside(){
   on("btnClear","click",()=>{ if(confirmBox()){ recorder.activities=[]; store.set("session",[]); renderBilan(); } });
 }
 let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true; clearArmed=perf(); toast("Touchez encore pour confirmer l'effacement."); return false; }
+/* ---------- Travail chronométré en Jauge / Courbe ---------- */
+const timed={on:false,phase:"",t:0,dur:30,rep:0,reps:1,rest:30,res:[]};
+function fmtDur(v){ return v<60? v+" s" : (v%60? Math.floor(v/60)+" min "+(v%60)+" s" : (v/60)+" min"); }
+function timerEl(){ let e=$("#timerBig"); if(!e){ e=document.createElement("div"); e.id="timerBig"; e.style.cssText="position:absolute;left:16px;top:16px;z-index:5;font:900 64px/1 system-ui;color:#fff;background:rgba(15,23,42,.82);border:2px solid #2FB3A2;border-radius:18px;padding:10px 18px;pointer-events:none;text-align:center;min-width:140px;display:none"; $("#stage").appendChild(e); } return e; }
+function startTimed(){ if(!connected().length) return toast("Aucun capteur connecté.");
+  if(recorder.cur&&recorder.cur.kind==="free") recorder.end(liveSummary());
+  Object.assign(timed,{on:true,phase:"prep",t:3,dur:settings.timedDur||30,rep:1,reps:settings.timedReps||1,rest:settings.timedRest||30,res:[]});
+  recorder.begin("timed",(mode==="gauge"?"Jauge":"Courbe")+" — "+fmtDur(timed.dur)+(timed.reps>1?" × "+timed.reps:"")+" chronométré",{lo:settings.lo,hi:settings.hi,goal:settings.goal,dur:timed.dur,reps:timed.reps,rest:timed.rest});
+  timed.lastBeep=4; renderAside(); }
+function timedTick(dt){ if(!timed.on) return; const e=timerEl(); timed.t-=dt;
+  if(timed.phase==="prep"||timed.phase==="rest"){ const n=Math.ceil(timed.t); if(n<=3&&n>=1&&n!==timed.lastBeep){ timed.lastBeep=n; audio.beep(660,0.12); }
+    e.style.display="block"; e.innerHTML=(timed.phase==="rest"?'<div style="font-size:22px;font-weight:700">Repos · puis répétition '+timed.rep+'/'+timed.reps+'</div>':'<div style="font-size:22px;font-weight:700">Prêt…'+(timed.reps>1?' répétition 1/'+timed.reps:'')+'</div>')+Math.max(0,n);
+    if(timed.t<=0){ timed.phase="run"; timed.t=timed.dur; resetLive(); audio.beep(1046,0.3); fx.flash=1; } return; }
+  if(timed.phase==="run"){ const n=Math.ceil(timed.t); if(n<=3&&n>=1&&n!==timed.lastBeep){ timed.lastBeep=n; audio.beep(880,0.1); }
+    e.style.display="block"; e.innerHTML=(timed.reps>1?'<div style="font-size:20px;font-weight:700">Répétition '+timed.rep+'/'+timed.reps+'</div>':'')+Math.max(0,n)+'<span style="font-size:28px"> s</span>';
+    if(timed.t<=0){ const r={}; connected().forEach(s=>{ const i=S.indexOf(s); r[s.id]={cible:live.tTot?live.tIn[i]/live.tTot*100:0,pic:live.peak[i]}; }); timed.res.push(r);
+      if(timed.rep<timed.reps){ timed.rep++; timed.phase="rest"; timed.t=Math.max(3,timed.rest); timed.lastBeep=99; audio.enter(); }
+      else stopTimed(false); } } }
+function stopTimed(manual){ const e=$("#timerBig"); if(e) e.style.display="none";
+  const was=timed.on; timed.on=false; if(!was) return;
+  if(timed.phase==="run"&&manual){ const r={}; connected().forEach(s=>{ const i=S.indexOf(s); r[s.id]={cible:live.tTot?live.tIn[i]/live.tTot*100:0,pic:live.peak[i]}; }); timed.res.push(r); }
+  const sum={}; const ids=[...new Set(timed.res.flatMap(r=>Object.keys(r)))];
+  ids.forEach(id=>{ const v=timed.res.map(r=>r[id]).filter(Boolean); if(!v.length) return; sum["cible_"+id]=(v.reduce((a,x)=>a+x.cible,0)/v.length).toFixed(0)+" %"; sum["pic_"+id]=Math.max(...v.map(x=>x.pic)).toFixed(0)+" %"; if(v.length>1) sum["par_rep_"+id]=v.map(x=>x.cible.toFixed(0)+" %").join(" · "); });
+  sum.realise=timed.res.length+"/"+timed.reps+" × "+fmtDur(timed.dur)+(manual?" (arrêté)":"");
+  const a=recorder.cur&&recorder.cur.kind==="timed"? recorder.end(sum):null; if(a) a.timed={dur:timed.dur,reps:timed.reps,rest:timed.rest,res:timed.res};
+  if(!manual) audio.success();
+  const first=ids[0]; banner((manual?"Chrono arrêté":"Terminé ✓")+(first?" · temps en cible "+sum["cible_"+first]+" · pic "+sum["pic_"+first]:"")+" · ajouté au bilan","ok",[],6000);
+  renderAside(); }
 function resetLive(){ live.tIn=[0,0]; live.tTot=0; live.peak=[0,0]; }
 function liveSummary(){ const o={}; connected().forEach(s=>{ const i=S.indexOf(s); o["pic_"+s.id]=live.peak[i].toFixed(0)+" %"; o["cible_"+s.id]=(live.tTot?live.tIn[i]/live.tTot*100:0).toFixed(0)+" %"; }); return o; }
 function updateAsideLive(){
@@ -1242,6 +1278,7 @@ function setMode(m){
   if(mode==="series"&&m!=="series"&&series.running) stopSeries(false);
   if(mode==="games"&&m!=="games"&&game.running) endGame(false);
   if(mode==="ami"&&m!=="ami"&&ami.running) endAmi(false);
+  if(timed.on&&m!=="gauge"&&m!=="curve") stopTimed(true);
   mode=m; document.querySelectorAll("#nav [data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode===m));
   $("#bilan").classList.toggle("show",m==="bilan"); $("#cv").style.display=m==="bilan"?"none":"block";
   if(m==="bilan") renderBilan(); renderAside();
