@@ -85,7 +85,11 @@ class SerialDevice{
     this.waitBattery=true; await this.write([4,0]);
     await sleep(400);
   }
-  async write(arr){ try{ await this.writer.write(arr instanceof Uint8Array?arr:new Uint8Array(arr)); this.log("→ "+hex(arr)); }catch(e){ this.log("écriture échouée : "+e.message); } }
+  // Capture Bluetooth de physioplux GO (29/11) : chaque commande part dans une enveloppe [0xAA, longueur, commande…, CRC-8 de la commande].
+  // Seul le keep-alive [0x01] part tel quel.
+  async write(arr){ const a=arr instanceof Uint8Array?arr:new Uint8Array(arr); let b=a;
+    if(a.length>1){ b=new Uint8Array(a.length+3); b[0]=0xAA; b[1]=a.length; b.set(a,2); b[a.length+2]=crc8(a,a.length); }
+    try{ await this.writer.write(b); this.log("→ "+hex(b)); }catch(e){ this.log("écriture échouée : "+e.message); } }
   async readLoop(){
     while(this.alive&&this.port.readable){
       this.reader=this.port.readable.getReader();
@@ -256,10 +260,11 @@ const $ = s=>document.querySelector(s);
 const store = { get(k,d){ try{ const v=BFStore.getItem("myofeed."+k); return v?JSON.parse(v):d; }catch(_){ return d; } }, set(k,v){ try{ BFStore.setItem("myofeed."+k, JSON.stringify(v)); }catch(_){} } };
 
 const RATES = {5:200,10:100,20:50,25:40,50:20};
-const settings = Object.assign({ link:"ble", rate:20, smooth:0.35, sound:true, sonify:false, keepAlive:true, debug:false, lo:40, hi:70, goal:"reach", labelA:"Capteur A", labelB:"Capteur B",
+const settings = Object.assign({ link:"serial", rate:20, smooth:0.35, sound:true, sonify:false, keepAlive:true, debug:false, lo:40, hi:70, goal:"reach", labelA:"Capteur A", labelB:"Capteur B",
   seriesReps:5, seriesHold:45, seriesRest:90, seriesSets:1, seriesSetRest:120, rocketProfile:"plateaux", rocketWidth:12, rocketDur:60,
   calTrials:1, endRest:120, amiFlashDur:20, amiFlashHi:60, amiFlashLo:20, amiSets:1, amiHoldTgt:70, amiHoldDur:10, amiRest:30, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
 if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; settings.v2=true; store.set("settings",settings); }
+if(settings.linkV!==2){ settings.link="serial"; settings.linkV=2; try{ store.set("settings",settings); }catch(_){} }
 const saveSettings=()=>store.set("settings",settings);
 
 const demo = { on:false, pressing:false };
@@ -1193,7 +1198,7 @@ function openSettings(){
   <p class="small muted">L'appli d'origine utilise 5 Hz. Si aucune donnée n'arrive à une fréquence, revenez à 5 Hz.</p>
   <label>Lissage : <b id="vsm">${Math.round(settings.smooth*100)}</b> %</label><input type="range" id="rsm" min="0" max="0.9" step="0.05" value="${settings.smooth}">
   <div class="row"><div><label>Nom capteur A</label><input type="text" id="lblA" value="${esc(settings.labelA)}"></div><div><label>Nom capteur B</label><input type="text" id="lblB" value="${esc(settings.labelB)}"></div></div>
-  <div class="card"><label>Liaison avec le muscleBAN</label><div class="row"><button class="${settings.link!=="serial"?"primary":"ghost"}" id="lkBle">Bluetooth basse consommation (recommandé)</button><button class="${settings.link==="serial"?"primary":"ghost"}" id="lkSer">Série classique</button></div><p class="small muted">Le MuscleBAN BE transmet en basse consommation, comme physioplux GO : il n'a pas besoin d'être appairé dans Android.</p><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
+  <div class="card"><label>Liaison avec le muscleBAN</label><div class="row"><button class="${settings.link!=="serial"?"primary":"ghost"}" id="lkBle">Bluetooth basse consommation (essai)</button><button class="${settings.link==="serial"?"primary":"ghost"}" id="lkSer">Bluetooth classique (recommandé)</button></div><p class="small muted">physioplux GO utilise le Bluetooth classique (capture du 29/11) : le muscleBAN doit être appairé dans les réglages Bluetooth d'Android.</p><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
   <div class="toggle"><span>Journal détaillé (octets reçus)</span><button class="sw ${settings.debug?"on":""}" data-sw2="debug"></button></div>
   <div class="small muted" id="diag"></div><div class="row" style="margin:6px 0"><button class="ghost" id="btnProbe">🔎 Tester la liaison avec le capteur A</button><button class="ghost" id="btnBle">📡 Essai en Bluetooth basse consommation</button></div><div class="log" id="logbox"></div></div>
   <div class="card"><b>Sécurité et partage du capteur</b>
