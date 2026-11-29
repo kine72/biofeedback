@@ -129,6 +129,33 @@ class SerialDevice{
   }
 }
 
+/* ------- Essai BLE (le muscleBAN BE est donné « Bluetooth Low Energy » par sa fiche technique) ------- */
+const BLE_CANDIDATES=["c566488a-0882-4e1b-a6d0-0b717e652234","6e400001-b5a3-f393-e0a9-e50e24dcca9e","0000ffe0-0000-1000-8000-00805f9b34fb","0000fff0-0000-1000-8000-00805f9b34fb","49535343-fe7d-4ae5-8fa9-9fafd205e455",0x180F,0x180A,0x1800,0x1801];
+async function bleProbe(){
+  const L=m=>log("[BLE] "+m);
+  if(!navigator.bluetooth){ L("Web Bluetooth absent dans ce navigateur."); return; }
+  let dev; try{ dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:BLE_CANDIDATES}); }catch(e){ L("choix annulé ou refusé : "+e.name+" "+e.message); return; }
+  L("appareil : "+(dev.name||"(sans nom)")+" · id "+dev.id);
+  let srv; try{ srv=await dev.gatt.connect(); L("connecté en BLE ✓"); }catch(e){ L("connexion BLE impossible : "+e.message); return; }
+  let svcs=[]; try{ svcs=await srv.getPrimaryServices(); }catch(e){ L("services : "+e.message); }
+  L(svcs.length+" service(s) reconnu(s) parmi les candidats");
+  let got=0; const writers=[];
+  for(const sv of svcs){ let chs=[]; try{ chs=await sv.getCharacteristics(); }catch(e){}
+    L("service "+sv.uuid+" : "+chs.length+" caractéristique(s)");
+    for(const c of chs){ const pr=c.properties; const f=["read","write","writeWithoutResponse","notify","indicate"].filter(k=>pr[k]).join(",");
+      L("  · "+c.uuid+" ["+f+"]");
+      if(pr.notify||pr.indicate){ try{ c.addEventListener("characteristicvaluechanged",e=>{ const v=new Uint8Array(e.target.value.buffer); got+=v.length; L("← "+c.uuid.slice(0,8)+" "+hex(v.subarray(0,32))); }); await c.startNotifications(); }catch(e){ L("    notifications refusées : "+e.message); } }
+      if(pr.write||pr.writeWithoutResponse) writers.push(c);
+      if(pr.read){ try{ const v=new Uint8Array((await c.readValue()).buffer); L("    lu : "+hex(v.subarray(0,24))); }catch(e){} }
+    } }
+  for(const c of writers){ for(const cmd of [[4,0],Array.from(buildStart(1000,[{port:1,nBits:16,chMask:1,div:RATES[settings.rate]}]))]){
+      try{ const b=new Uint8Array(cmd); if(c.properties.write&&c.writeValueWithResponse) await c.writeValueWithResponse(b); else await c.writeValueWithoutResponse(b); L("→ "+c.uuid.slice(0,8)+" "+hex(b.subarray(0,12))+(b.length>12?" …":"")); }catch(e){ L("écriture "+c.uuid.slice(0,8)+" : "+e.message); }
+      await sleep(1500); } }
+  L("total reçu en BLE : "+got+" octet(s)");
+  try{ for(const c of writers) await (c.writeValueWithoutResponse?c.writeValueWithoutResponse(new Uint8Array([9,0])):null); }catch(e){}
+  try{ dev.gatt.disconnect(); }catch(e){}
+}
+
 /* ------- Simulateur : fabrique de vraies trames PLUX (teste le parseur) ------- */
 class DemoDevice{
   constructor(onSample,onStatus,log,phase){ this.onSample=onSample; this.onStatus=onStatus; this.log=log; this.parser=new PluxParser(); this.phase=phase||0; this.seq=0; this.level=0; this.battery=82; this.lost=0; this.env=0; }
@@ -1101,7 +1128,7 @@ function openSettings(){
   <div class="row"><div><label>Nom capteur A</label><input type="text" id="lblA" value="${esc(settings.labelA)}"></div><div><label>Nom capteur B</label><input type="text" id="lblB" value="${esc(settings.labelB)}"></div></div>
   <div class="card"><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
   <div class="toggle"><span>Journal détaillé (octets reçus)</span><button class="sw ${settings.debug?"on":""}" data-sw2="debug"></button></div>
-  <div class="small muted" id="diag"></div><div class="row" style="margin:6px 0"><button class="ghost" id="btnProbe">🔎 Tester la liaison avec le capteur A</button></div><div class="log" id="logbox"></div></div>
+  <div class="small muted" id="diag"></div><div class="row" style="margin:6px 0"><button class="ghost" id="btnProbe">🔎 Tester la liaison avec le capteur A</button><button class="ghost" id="btnBle">📡 Essai en Bluetooth basse consommation</button></div><div class="log" id="logbox"></div></div>
   <div class="card"><b>Sécurité et partage du capteur</b>
     <div class="row"><div><label>Libérer le capteur après inactivité (min)</label><input type="number" id="nIdle" min="1" max="60" value="${settings.idleMin}"></div><div><label>Verrouiller après arrière-plan (min)</label><input type="number" id="nLock" min="1" max="120" value="${settings.lockMin}"></div></div>
     <p class="small">${settings.pinHash?"✓ Code d'accès actif.":"Aucun code d'accès."}</p>
@@ -1117,6 +1144,7 @@ function openSettings(){
   $("#btnPin").onclick=()=>{ $("#setOv").classList.remove("show"); pinMode="set1"; pinBuf=""; $("#pinTitle").textContent="Nouveau code (4 à 8 chiffres)"; $("#pinMsg").textContent=""; renderPin(); $("#lockScr").classList.add("show"); };
   if($("#btnPinDel")) $("#btnPinDel").onclick=()=>{ if(!confirm("Supprimer le code d'accès ?")) return; settings.pinHash=""; saveSettings(); openSettings(); };
   $("#btnProbe").onclick=async()=>{ const d=S[0]&&S[0].dev; if(!d||!d.probe){ toast("Connectez d'abord le capteur A (pas en démo)."); return; } $("#btnProbe").disabled=true; settings.debug=true; await d.probe(); $("#btnProbe").disabled=false; };
+  $("#btnBle").onclick=async()=>{ for(const x of S){ if(x.dev&&!demo.on){ try{ x.intentional=true; await x.dev.disconnect(); }catch(e){} x.dev=null; x.state="off"; } } renderChips(); settings.debug=true; $("#btnBle").disabled=true; await bleProbe(); $("#btnBle").disabled=false; };
   $("#btnBk").onclick=backupNow; $("#btnRs").onclick=restoreBackup;
   $("#setOv").classList.add("show");
   $("#logbox").textContent=logLines.join("\n");
