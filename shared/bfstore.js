@@ -150,16 +150,16 @@
   const css = "position:fixed;z-index:99999;font:15px system-ui,sans-serif;color:#e8eef4";
   function el(html, style) { const d = document.createElement("div"); d.style.cssText = style; d.innerHTML = html; document.body.appendChild(d); return d; }
   let bar = null, mod = null, errShown = false;
-  function btn(label, primary) { return `<button style="font:inherit;font-weight:700;border-radius:10px;padding:10px 16px;border:1px solid ${primary ? "#ffb020" : "#3a4a5c"};background:${primary ? "#ffb020" : "transparent"};color:${primary ? "#1a1200" : "#e8eef4"};margin:4px">${label}</button>`; }
+  function btn(label, primary) { return `<button style="font:inherit;font-weight:700;border-radius:10px;padding:10px 16px;border:1px solid ${primary ? "#2FB3A2" : "#3a4a5c"};background:${primary ? "#2FB3A2" : "transparent"};color:${primary ? "#04201c" : "#e8eef4"};margin:4px">${label}</button>`; }
   function showBar() {
     if (bar || !st.handle) return;
-    bar = el(`📁 Touchez ici pour autoriser l'accès au dossier <b>Biofeedback</b>`, css + ";left:50%;bottom:16px;transform:translateX(-50%);background:#3a2c08;border:1px solid #ffb020;border-radius:12px;padding:12px 16px;cursor:pointer;box-shadow:0 6px 24px #000a;max-width:92vw;text-align:center");
+    bar = el(`📁 Touchez ici pour autoriser l'accès au dossier <b>Biofeedback</b>`, css + ";left:50%;bottom:16px;transform:translateX(-50%);background:#0e3b36;border:1px solid #2FB3A2;border-radius:12px;padding:12px 16px;cursor:pointer;box-shadow:0 6px 24px #000a;max-width:92vw;text-align:center");
     bar.onclick = () => grant().catch(e => { st.lastErr = e.message; renderCards(); });
   }
   function hideBar() { if (bar) { bar.remove(); bar = null; } }
   function modal(html, buttons) {
     closeModal();
-    mod = el(`<div style="background:#171e26;border:1px solid #2c3947;border-radius:16px;padding:20px;max-width:480px;width:100%">${html}<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;margin-top:12px" id="bfBtns"></div></div>`,
+    mod = el(`<div style="background:#162033;border:1px solid #2C3A52;border-radius:16px;padding:20px;max-width:480px;width:100%">${html}<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;margin-top:12px" id="bfBtns"></div></div>`,
       css + ";inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px");
     const w = mod.querySelector("#bfBtns");
     buttons.forEach(([l, fn, p]) => { const t = document.createElement("span"); t.innerHTML = btn(l, p); const b = t.firstChild; b.onclick = async () => { closeModal(); if (fn) { try { await fn(); } catch (e) { if (e.name !== "AbortError") { st.lastErr = e.message; renderCards(); alertErr(e); } } } }; w.appendChild(b); });
@@ -198,11 +198,16 @@
   }
 
   /* ---------- démarrage ---------- */
+  function to(p, ms, label) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("délai dépassé : " + label)), ms))]); }
+  function step(s) { try { window.__step && window.__step(s); } catch (e) {} }
   async function boot(app, cfg) {
     APP = app; CFG = cfg || {}; st.hold = true;
+    const safe = /[?&]safe=1/.test(location.search);
     try {
-      idb = await openDB();
-      let rows = await loadAppKeys();
+      step("idb");
+      idb = await to(openDB(), 4000, "ouverture de la base");
+      step("lecture");
+      let rows = await to(loadAppKeys(), 4000, "lecture de la base");
       if (!rows.length) {                                    // migration depuis localStorage
         for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (CFG.lsMatch && CFG.lsMatch(k)) rows.push([k, localStorage.getItem(k)]); }
         if (rows.length) { await req(KV, "readwrite", s => rows.forEach(([k, v]) => s.put(v, APP + ":" + k))); }
@@ -210,12 +215,18 @@
       rows.forEach(([k, v]) => mem.set(k, v));
       st.emptyAtBoot = !rows.length; st.hold = st.emptyAtBoot;
       try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
-      const h = await req(HS, "readonly", s => s.get("root"));
-      if (h && h.handle) { st.handle = h.handle; st.sub = h.sub || null; try { st.perm = await queryPerm(st.handle, false); } catch (e) { st.perm = "prompt"; } }
-    } catch (e) {                                            // IndexedDB indisponible : repli sur localStorage
+      step("dossier");
+      const h = safe ? null : await to(req(HS, "readonly", s => s.get("root")), 3000, "dossier mémorisé").catch(() => null);
+      if (h && h.handle) { st.handle = h.handle; st.sub = h.sub || null; try { st.perm = await to(queryPerm(st.handle, false), 3000, "autorisation du dossier"); } catch (e) { st.perm = "prompt"; st.lastErr = e.message; } }
+      if (safe) st.supported = false;
+      step("ok");
+    } catch (e) {
+      step("secours (" + e.message + ")"); st.rescue = e.message;
+      if (idb && !/délai/.test(e.message)) {} else idb = null;                                            // IndexedDB indisponible : repli sur localStorage
       console.warn("bfstore : repli localStorage", e);
       for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!CFG.lsMatch || CFG.lsMatch(k)) mem.set(k, localStorage.getItem(k)); }
       BFStore.setItem = (k, v) => { mem.set(k, String(v)); try { localStorage.setItem(k, v); } catch (e2) { throw e2; } };
+      setTimeout(() => { try { window.bfDiagShow && window.bfDiagShow("⚠ Mode secours : la base de l'appli ne répond pas (" + e.message + "). Les données enregistrées ne sont pas affichées et rien n'est écrit dedans."); } catch (_) {} }, 1500);
     }
     window.BFStore = BFStore;
     addEventListener("visibilitychange", () => { if (document.hidden) { flushIdb(); if (st.perm === "granted") flushFs(); } });

@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f1419">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="../shared/brand.css">
+<script src="../shared/diag.js"></script>
 <link rel="icon" href="icon-192.png">
 <title>Réaction — stimuli aléatoires</title>
 <style>
@@ -169,6 +170,7 @@ $("#go").onclick=start;$("#stopBtn").onclick=()=>stop(false);$("#again").onclick
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&R.on)stop(false)});
 render();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+window.__appReady=true;
 </script>
 </body>
 </html>
