@@ -148,7 +148,7 @@ class BleDevice{
     this.cmd=await svc.getCharacteristic(PLUX_CMD);
     this.cmd.addEventListener("characteristicvaluechanged",e=>this.onFrame(new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength))));
     await this.cmd.startNotifications();
-    try{ const fr=await svc.getCharacteristic(PLUX_FRAMES); if(fr.properties.notify||fr.properties.indicate){ fr.addEventListener("characteristicvaluechanged",e=>this.onFrame(new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength)))); await fr.startNotifications(); } }catch(_){}
+    try{ const fr=await svc.getCharacteristic(PLUX_FRAMES); if(fr.properties.notify||fr.properties.indicate){ fr.addEventListener("characteristicvaluechanged",e=>{ const v=new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength)); this.bytesFr=(this.bytesFr||0)+v.length; this.bytes+=v.length; if(settings.debug&&(this.bytesFr<200)) this.log("F← "+hex(v.subarray(0,24))); if(this.onFr) this.onFr(v); }); await fr.startNotifications(); } }catch(_){}
     this.alive=true; this.log("BLE connecté : "+(this.port.name||"capteur"));
     // même enchaînement que physioplux GO : version, description, identifiant, puis batterie
     await sleep(200); await this.write([3,0]); await sleep(250); await this.write([3,1]); await sleep(250); await this.write([3,3]); await sleep(250);
@@ -186,6 +186,11 @@ class BleDevice{
     const c=buildStart(1000,[{port:1,nBits:16,chMask:1,div:this.div||RATES[settings.rate]}]);
     for(const [nm,fn] of [["démarrage un bloc",async()=>send(Array.from(c))],["démarrage 2 morceaux",async()=>{ await send(Array.from(c.slice(0,20))); await sleep(250); await send(Array.from(c.slice(20))); }],["démarrage un bloc sans accusé",async()=>send(Array.from(c),1)]]){
       const b0=this.bytes, f0=this.parser.stats.frames; await fn(); await sleep(3000); L(nm+" → "+(this.bytes-b0)+" octet(s), "+(this.parser.stats.frames-f0)+" trame(s) de données"); await send([9,0]); await sleep(600); }
+    // Hypothèse : en BLE, le capteur parle le protocole BITalino (commandes d'un octet, données sur la caractéristique FRAMES)
+    L("— essai protocole BITalino (commandes d'un octet) —");
+    for(const [nm,b] of [["arrêt",[0x00]],["version",[0x07]],["état",[0x0B]],["fréquence 1000 Hz",[0xC3]],["démarrage canal 1",[0x05]]]){ const b0=this.bytes, f0=this.bytesFr||0; await send(b); await sleep(nm.startsWith("démarrage")?3000:1200); L(nm+" ("+hex(b)+") → "+(this.bytes-b0)+" octet(s) dont "+((this.bytesFr||0)-f0)+" sur FRAMES"); }
+    { const f0=this.bytesFr||0; await send([0xC3]); await sleep(300); await send([0x3D]); await sleep(3000); L("démarrage 6 canaux (3d) → "+((this.bytesFr||0)-f0)+" octet(s) sur FRAMES"); }
+    await send([0x00]);
     L("total reçu depuis la connexion : "+this.bytes+" octet(s)"); }
 }
 function useBle(){ return settings.link!=="serial" && BleDevice.supported(); }
