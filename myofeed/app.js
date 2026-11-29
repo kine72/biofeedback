@@ -1046,7 +1046,7 @@ function updateAsideLive(){
 function renderBilan(){
   const el=$("#bilan"); const acts=recorder.activities.slice().reverse();
   const pat=$("#patient").value||"—";
-  let h=`<h2>Bilan de séance</h2><p class="muted">Patient / séance : <b style="color:var(--text)">${esc(pat)}</b> · ${new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>`;
+  let h=(window.BRAND?BRAND.htmlHeader():"")+`<h2>Bilan de séance</h2><p class="muted">Patient / séance : <b style="color:var(--text)">${esc(pat)}</b> · ${new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>`;
   if(!acts.length) h+=`<div class="act"><p class="muted">Rien d'enregistré pour l'instant. Les calibrations, séries, parties de Fusée et enregistrements libres apparaissent ici.</p></div>`;
   acts.forEach((a,k)=>{
     const d=new Date(a.time).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});

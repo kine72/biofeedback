@@ -527,7 +527,7 @@ async function runCMV(label,prevPeak,prevLbl){
     const cv=trials.length>1?sd(trials.map(x=>x.peak))/mean(trials.map(x=>x.peak))*100:0;
     $("#rSide").innerHTML=cmvTable(trials,cv);$("#rSide").style.display="block";
     if(i===n-1){
-      const extra=cv>10?`<p style="color:var(--ac)">⚠ Écart entre essais ${cv.toFixed(0)} % (&gt;10 %) : un essai de plus est conseillé.</p>`:"";
+      const extra=cv>10?`<p style="color:var(--warn)">⚠ Écart entre essais ${cv.toFixed(0)} % (&gt;10 %) : un essai de plus est conseillé.</p>`:"";
       const ch=await waitChoice(cmvTable(trials,cv)+extra+`<div class="row" style="margin-top:8px"><button onclick="RUN.choice('more')">+ Essai (meilleur gardé)</button><button class="ok" onclick="RUN.choice('ok')">Valider ✓</button></div>`);
       if(ch==="more"){n++;await phase("rest",st.trialRest,{skippable:true,label:"Repos",info:"Essai supplémentaire ensuite"});continue}
     } else await phase("rest",st.trialRest,{skippable:true,label:`Repos avant essai ${i+2}`,info:`Meilleur : ${fmtF(RUN.cmvRecord)} ${uF()}`});
@@ -618,7 +618,7 @@ function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;cons
   let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Bilan de séance</h2><div class="muted">${esc(pt.name)} · ${fmtDT(s.date)}</div></div>
     <div class="noprint" style="text-align:right;flex:2"><button class="sm" onclick="window.print()">🖨 Imprimer / PDF</button> <button class="sm" onclick="exportSessCsv('${s.id}')">⬇ CSV</button> <button class="sm bad" onclick="delSession('${s.id}')">Supprimer</button></div></div>
     <div class="kpi" style="margin-top:12px"><div><span class="muted small">Zone</span><b>${esc(s.zone)} ${s.side!=="-"?s.side:""}</b></div><div><span class="muted small">Protocole</span><b style="font-size:16px">${esc(p.name)}${s.modified?' <span class="tag">modifié</span>':""}</b><span class="small muted">${protoLine(p)}</span></div>
-    <div><span class="muted small">Référence (100 %)</span><b>${s.ref?fmtF(s.ref)+" "+uF():"—"}</b><span class="small muted">${s.controls?.some(c=>c.decision==="nouvelle réf.")?"nouvelle référence prise en cours de séance":s.refFromLast?"dernière CMV enregistrée":"CMV de départ du jour"}</span></div>${s.complete?"":'<div><span class="muted small">Statut</span><b style="color:var(--ac)">Interrompue</b></div>'}${s.interruptions?`<div><span class="muted small">Coupures Bluetooth</span><b style="color:var(--ac)">${s.interruptions}</b></div>`:""}</div></div>`;
+    <div><span class="muted small">Référence (100 %)</span><b>${s.ref?fmtF(s.ref)+" "+uF():"—"}</b><span class="small muted">${s.controls?.some(c=>c.decision==="nouvelle réf.")?"nouvelle référence prise en cours de séance":s.refFromLast?"dernière CMV enregistrée":"CMV de départ du jour"}</span></div>${s.complete?"":'<div><span class="muted small">Statut</span><b style="color:var(--warn)">Interrompue</b></div>'}${s.interruptions?`<div><span class="muted small">Coupures Bluetooth</span><b style="color:var(--ac)">${s.interruptions}</b></div>`:""}</div></div>`;
   if(pre||post){h+=`<div class="card"><h3>CMV de départ / de fin</h3><table><tr><th></th><th>Départ</th><th>Fin</th><th>Écart</th></tr>
     ${row("Pic ("+uF()+")",pre?.peak,post?.peak,v=>fmtF(v))}
     ${bw?row("Pic (% poids corporel)",pre?.peak,post?.peak,v=>(v/bw*100).toFixed(0)+" %"):""}
@@ -815,14 +815,14 @@ function evStats(arr,bw,lever){const inc=arr.filter(t=>!t.excluded);if(!inc.leng
   if(bw){o.nkg=best.peak*G/bw;o.nkgMean=mp*G/bw;o.pbw=best.peak/bw*100}
   if(lever){o.nm=best.peak*G*lever/100;o.nmMean=mp*G*lever/100;if(bw)o.nmkg=o.nm/bw}
   return o}
-function trialLine(t,i,side){const sh=t.shape||{};const chips=[sh.rise!=null?`montée 20-80 % ${sh.rise.toFixed(2)} s`:"",sh.breaks?`<span style="color:var(--ac)">${sh.breaks} cassure${sh.breaks>1?"s":""}</span>`:"montée régulière",sh.cv!=null?`plateau CV ${sh.cv.toFixed(1)} %`:"maintien < 1 s",sh.drop!=null?`chute fin ${sh.drop.toFixed(0)} %`:""].filter(Boolean).join(" · ");
+function trialLine(t,i,side){const sh=t.shape||{};const chips=[sh.rise!=null?`montée 20-80 % ${sh.rise.toFixed(2)} s`:"",sh.breaks?`<span style="color:var(--warn)">${sh.breaks} cassure${sh.breaks>1?"s":""}</span>`:"montée régulière",sh.cv!=null?`plateau CV ${sh.cv.toFixed(1)} %`:"maintien < 1 s",sh.drop!=null?`chute fin ${sh.drop.toFixed(0)} %`:""].filter(Boolean).join(" · ");
   return `<div class="proto" style="${t.excluded?"opacity:.45":""}"><div><b style="color:${TRC[i%TRC.length]}">#${i+1} · ${fmtF(t.peak)} ${uF()}</b> <span class="muted">RFD 0-200 ${Math.round(t.rfd200)} N/s · pic à ${t.ttp.toFixed(2)} s</span><div class="muted">${chips}</div></div>
    <div style="display:flex;gap:6px"><button class="sm" onclick="evToggle('${side}',${i})">${t.excluded?"Inclure":"Exclure"}</button><button class="sm bad" onclick="evDel('${side}',${i})">✕</button></div></div>`}
 function renderEvalLists(){const pt=patient(),bw=+pt.weight,lever=+$("#eLever").value||0;
   ["G","D"].forEach(sd=>{const arr=EV.trials[sd];const st=evStats(arr,bw,lever);
     $("#eList"+sd).innerHTML=(arr.length?arr.map((t,i)=>trialLine(t,i,sd)).join(""):'<span class="muted">Aucune prise.</span>')+(st?`<div class="kpi" style="margin-top:8px"><div><span class="muted small">Meilleure</span><b>${fmtF(st.bestPk)} ${uF()}</b></div><div><span class="muted small">Moyenne des pics</span><b>${fmtF(st.meanPk)}</b>${st.cv!=null?`<span class="small muted">CV ${st.cv.toFixed(1)} %</span>`:""}</div>${bw?`<div><span class="muted small">Force relative</span><b>${st.nkg.toFixed(1)} N/kg</b></div>`:""}${lever?`<div><span class="muted small">Couple</span><b>${st.nm.toFixed(0)} Nm</b></div>`:""}</div>`:"")});
   $$("#eSide button").forEach(b=>b.classList.toggle("on",b.dataset.s===EV.side));$$("#eAff button").forEach(b=>b.classList.toggle("on",b.dataset.a===EV.aff));
-  $("#eBw").innerHTML=bw?`Poids du patient : ${bw} kg (force relative calculée).`:`<span style="color:var(--ac)">⚠ Poids du patient non renseigné : touchez 👤 en haut pour l'ajouter (nécessaire pour la force relative).</span>`;}
+  $("#eBw").innerHTML=bw?`Poids du patient : ${bw} kg (force relative calculée).`:`<span style="color:var(--warn)">⚠ Poids du patient non renseigné : touchez 👤 en haut pour l'ajouter (nécessaire pour la force relative).</span>`;}
 function evToggle(sd,i){EV.trials[sd][i].excluded=!EV.trials[sd][i].excluded;renderEvalLists();saveDraft()}
 function evDel(sd,i){if(!confirm("Supprimer cette prise ?"))return;EV.trials[sd].splice(i,1);renderEvalLists();saveDraft()}
 function saveDraft(){try{BFStore.setItem(KEY+"_evdraft",JSON.stringify({pid:DB.current,trials:EV.trials,zone:$("#eZone").value,mvt:$("#eMvt").value,lever:$("#eLever").value,aff:EV.aff,side:EV.side,notes:$("#eNotes").value}))}catch(e){}}
@@ -888,7 +888,7 @@ function evalChartCanvas(e,w,h){const c=document.createElement("canvas");c.width
   x.fillText(uF(),L+6,T+20);x.fillText(xm.toFixed(1)+" s",R-70,h-8);x.fillText("0",L,h-8);
   ser.sort((a,b)=>a.best-b.best).forEach(s=>{x.strokeStyle=s.c;x.globalAlpha=s.best?1:0.35;x.lineWidth=s.best?4:2;x.beginPath();s.pts.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])));x.stroke()});x.globalAlpha=1;return c}
 async function buildEvalPdf(e){await loadJsPDF();const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});const pt=DB.patients.find(p=>p.id===e.pid)||{name:""};const S1=evalSummary(e),Gs=S1.G,Ds=S1.D;
-  const clean=t=>String(t).replace(/[–—]/g,"-").replace(/[^\x20-\xFF]/g,"");let y=16;
+  const clean=t=>String(t).replace(/[–—]/g,"-").replace(/[^\x20-\xFF]/g,"");let y=window.BRAND?await BRAND.pdfHeader(d):16;
   d.setFont("helvetica","bold");d.setFontSize(16);d.text(clean("Évaluation de force isométrique"),15,y);y+=7;
   d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}`),15,y);y+=5.5;
   if(e.cons){d.text(clean("Consigne : "+e.cons),15,y,{maxWidth:180});y+=5.5}
@@ -905,7 +905,7 @@ async function buildEvalPdf(e){await loadJsPDF();const {jsPDF}=window.jspdf;cons
   d.text(clean(`Forme, meilleure prise. G : ${shapeComment(Gs)||"-"}. D : ${shapeComment(Ds)||"-"}.`),15,y,{maxWidth:180});y+=10;
   d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Indices de forme : à interpréter avec la clinique (douleur, appréhension, consigne, installation)."),15,y);d.setTextColor(0);d.setFontSize(10.5);y+=7;
   if(e.notes){d.setFont("helvetica","bold");d.text("Notes",15,y);y+=5;d.setFont("helvetica","normal");const ln=d.splitTextToSize(clean(e.notes),180);d.text(ln,15,y);y+=ln.length*5}
-  d.setFontSize(8);d.setTextColor(140);d.text(clean("Isofeed · Tindeq Progressor · données stockées localement"),15,290);
+  d.setFontSize(8);d.setTextColor(140);d.text(clean((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Isofeed · Tindeq Progressor"),15,290);
   return d.output("blob")}
 async function shareEvalPdf(id,dl){const e=DB.evals.find(x=>x.id===id);if(!e)return;try{const pt=DB.patients.find(p=>p.id===e.pid)||{name:"patient"};
   const blob=await buildEvalPdf(e);const name=`Evaluation_${(pt.name||"patient").replace(/[^\w\-]+/g,"_")}_${new Date(e.date).toISOString().slice(0,10)}.pdf`;const file=new File([blob],name,{type:"application/pdf"});

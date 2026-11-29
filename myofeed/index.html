@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#0F172A">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Myofeed — biofeedback EMG</title>
 <link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="../shared/brand.css">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
 :root{
-  --bg:#0b1220; --panel:#111a2c; --panel2:#16213a; --line:#25324e; --text:#e8eefc; --muted:#8c9bbd;
-  --accent:#2dd4bf; --ok:#22c55e; --warn:#f59e0b; --bad:#f43f5e;
+  --bg:#0F172A; --panel:#162033; --panel2:#1F2B40; --line:#2C3A52; --text:#e8eefc; --muted:#8c9bbd;
+  --accent:#2FB3A2; --ok:#22c55e; --warn:#f59e0b; --bad:#f43f5e;
   --a:#38bdf8; --b:#f472b6; --r:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -126,7 +127,7 @@ th{color:var(--muted);font-weight:600}
 <body>
 <div class="app">
   <header>
-    <div class="logo"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2dd4bf"/><path d="M4 17h5l3-8 4 15 3-11 2 4h7" fill="none" stroke="#04201c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Myofeed</span></div>
+    <div class="logo bpLogo"><img src="../shared/logo.png" alt=""><span>MYOFEED</span></div>
     <input id="patient" class="patient" type="text" placeholder="Patient (initiales)" autocomplete="off">
     <div class="spacer"></div>
     <div class="chip" id="chipA"><div class="dot"></div><div><div class="nm">A · <span data-lbl>Capteur A</span></div><div class="sub" data-sub>déconnecté</div></div><button data-act="conn">Connecter</button></div>
@@ -175,6 +176,7 @@ th{color:var(--muted);font-weight:600}
 <div class="full" id="lockScr"><div class="sbox"><div style="font-size:30px;font-weight:900;color:var(--accent)">🔒 MYOFEED</div><p class="muted" id="pinTitle">Code d'accès</p><div class="pindots" id="pinDots"></div><div class="pinpad" id="pinPad"></div><p class="small" id="pinMsg" style="color:var(--bad)"></p></div></div>
 <div class="cbar" id="cbar"><span id="cbTxt"></span><span id="cbBtns" style="display:flex;gap:6px"></span></div>
 
+<script src="../shared/brand.js"></script>
 <script src="../shared/bfstore.js"></script>
 <script>
 BF.boot("myofeed",{lsMatch:k=>k.startsWith("myofeed."),

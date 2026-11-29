@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0f1419">
 <link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="../shared/brand.css">
 <link rel="icon" href="icon-192.png">
 <title>Réaction — stimuli aléatoires</title>
 <style>
-:root{--bg:#0f1419;--bg2:#171e26;--bg3:#202a35;--line:#2c3947;--tx:#e8eef4;--mu:#8b9bab;--ac:#ffb020}
+:root{--bg:#0F172A;--bg2:#162033;--bg3:#1F2B40;--line:#2C3A52;--tx:#e8eef4;--mu:#94A3B8;--ac:#2FB3A2}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;color:inherit;background:var(--bg3);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;touch-action:manipulation}
-button.on{background:var(--ac);color:#1a1200;border-color:var(--ac);font-weight:700}
-button.pri{background:var(--ac);color:#1a1200;border-color:var(--ac);font-weight:800}
+button.on{background:var(--ac);color:#04201c;border-color:var(--ac);font-weight:700}
+button.pri{background:var(--ac);color:#04201c;border-color:var(--ac);font-weight:800}
 input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}
 label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
 header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
@@ -41,7 +42,7 @@ h3{margin:0 0 8px;font-size:15px;color:var(--ac)}
 </style>
 </head>
 <body>
-<header><b>RÉACTION</b><span class="muted small">stimuli aléatoires · couleurs, chiffres, flèches, sons</span></header>
+<header><span class="bpLogo"><img src="../shared/logo.png" alt=""><span>RÉACTION</span></span><span class="muted small">stimuli aléatoires · couleurs, chiffres, flèches, sons</span></header>
 <main>
   <div class="card"><h3>Préréglages</h3><div class="presets" id="presets"></div>
     <div class="row" style="margin-top:8px"><button id="savePreset">💾 Enregistrer ces réglages</button><button id="delPreset">Supprimer un préréglage perso</button></div></div>
