@@ -179,8 +179,13 @@ class BleDevice{
   async stop(){ await this.write([9,0]); }
   quickRelease(){ try{ this.cmd&&this.cmd.writeValueWithoutResponse&&this.cmd.writeValueWithoutResponse(new Uint8Array([9,0])); }catch(_){} try{ this.alive=false; this.port.gatt.disconnect(); }catch(_){} }
   async disconnect(){ const was=this.alive; this.alive=false; try{ if(was) { await this.stop(); await sleep(150); } }catch(_){} try{ this.port?.gatt?.disconnect(); }catch(_){} }
-  async probe(){ const L=m=>this.log("🔎 "+m); L("BLE · "+(this.port?.name||"?")+" · connecté "+(this.port?.gatt?.connected?"oui":"non"));
-    for(const [nm,cmd] of [["batterie PLUX",[4,0]],["démarrage PLUX",null]]){ const b0=this.bytes; if(cmd){ this.waitBattery=true; await this.write(cmd); } else await this.start(this.div||RATES[settings.rate]); await sleep(1500); L(nm+" → "+(this.bytes-b0)+" octet(s) reçu(s)"); }
+  async probe(){ const L=m=>this.log("🔎 "+m); settings.debug=true; L("BLE · "+(this.port?.name||"?")+" · connecté "+(this.port?.gatt?.connected?"oui":"non"));
+    const send=async(b,noResp)=>{ try{ if(noResp&&this.cmd.writeValueWithoutResponse) await this.cmd.writeValueWithoutResponse(new Uint8Array(b)); else await this.cmd.writeValueWithResponse(new Uint8Array(b)); }catch(e){ L("écriture "+hex(b)+" : "+e.message); } };
+    const tries=[["arrêt",[9,0]],["version",[3,0]],["description",[3,1]],["identifiant",[3,3]],["batterie",[4,0]],["capteurs",[1,0]],["heure",[2,0]],["batterie sans accusé",[4,0],1],["version sans accusé",[3,0],1]];
+    for(const [nm,b,nr] of tries){ const b0=this.bytes; await send(b,nr); await sleep(1200); L(nm+" ("+hex(b)+") → "+(this.bytes-b0)+" octet(s)"); }
+    const c=buildStart(1000,[{port:1,nBits:16,chMask:1,div:this.div||RATES[settings.rate]}]);
+    for(const [nm,fn] of [["démarrage un bloc",async()=>send(Array.from(c))],["démarrage 2 morceaux",async()=>{ await send(Array.from(c.slice(0,20))); await sleep(250); await send(Array.from(c.slice(20))); }],["démarrage un bloc sans accusé",async()=>send(Array.from(c),1)]]){
+      const b0=this.bytes, f0=this.parser.stats.frames; await fn(); await sleep(3000); L(nm+" → "+(this.bytes-b0)+" octet(s), "+(this.parser.stats.frames-f0)+" trame(s) de données"); await send([9,0]); await sleep(600); }
     L("total reçu depuis la connexion : "+this.bytes+" octet(s)"); }
 }
 function useBle(){ return settings.link!=="serial" && BleDevice.supported(); }
