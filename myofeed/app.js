@@ -69,7 +69,7 @@ const RAW2MV = raw => raw/65535*2.5/1.1;     // mV
 
 /* ------- Appareil réel : Web Serial (RFCOMM/SPP) ------- */
 class SerialDevice{
-  constructor(onSample,onStatus,log){ this.onSample=onSample; this.onStatus=onStatus; this.log=log; this.parser=new PluxParser(); this.port=null; this.alive=false; this.lastSeq=null; this.lost=0; this.battery=null; this.waitBattery=false; }
+  constructor(onSample,onStatus,log){ this.real=true; this.onSample=onSample; this.onStatus=onStatus; this.log=log; this.parser=new PluxParser(); this.port=null; this.alive=false; this.lastSeq=null; this.lost=0; this.battery=null; this.waitBattery=false; }
   static supported(){ return "serial" in navigator; }
   async connect(port){
     const opts={filters:[{bluetoothServiceClassId:SPP_UUID}], allowedBluetoothServiceClassIds:[SPP_UUID]};
@@ -128,6 +128,53 @@ class SerialDevice{
     try{ await this.port?.close(); }catch(_){}
   }
 }
+
+/* ------- Liaison BLE : identifiants et format tirés de physioplux GO 1.2.6 (info.plux.api.bioplux.ble) -------
+   Service c566488a-…, caractéristique COMMANDS 4051eb11-… : on y écrit les commandes, et le capteur répond
+   sur la MÊME caractéristique par indications, une trame par message, sans longueur ni CRC :
+   - données : b0 bit 7 = 1, séquence = ((b0&0x7F)<<8)|b1 (gros-boutiste), puis échantillons 16 bits petit-boutistes
+   - réponse : b0 = 0 (batterie : niveau = b1 | (b2&0x0F)<<8)   - évènement : b0 ≥ 2
+   - START de plus de 20 octets envoyé en deux écritures (20 + reste) espacées de 250 ms. */
+const PLUX_SVC="c566488a-0882-4e1b-a6d0-0b717e652234", PLUX_CMD="4051eb11-bf0a-4c74-8730-a48f4193fcea", PLUX_FRAMES="40fdba6b-672e-47c4-808a-e529adff3633";
+class BleDevice{
+  constructor(onSample,onStatus,log){ this.onSample=onSample; this.onStatus=onStatus; this.log=log; this.parser={stats:{frames:0,crc:0,resync:0}}; this.port=null; this.alive=false; this.lastSeq=null; this.lost=0; this.battery=null; this.real=true; this.bytes=0; this.q=Promise.resolve(); }
+  static supported(){ return !!navigator.bluetooth; }
+  async connect(device){
+    if(device) this.port=device;
+    else this.port=await navigator.bluetooth.requestDevice({filters:[{services:[PLUX_SVC]},{namePrefix:"MuscleBAN"},{namePrefix:"muscleBAN"},{namePrefix:"BITalino"}],optionalServices:[PLUX_SVC,0x180A,0x180F]});
+    if(!this.port._h){ this.port.addEventListener("gattserverdisconnected",()=>{ if(this.alive){ this.alive=false; this.onStatus("off","connexion perdue"); } }); this.port._h=1; }
+    this.onStatus("wait","ouverture…");
+    const srv=await this.port.gatt.connect(); const svc=await srv.getPrimaryService(PLUX_SVC);
+    this.cmd=await svc.getCharacteristic(PLUX_CMD);
+    this.cmd.addEventListener("characteristicvaluechanged",e=>this.onFrame(new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength))));
+    await this.cmd.startNotifications();
+    try{ const fr=await svc.getCharacteristic(PLUX_FRAMES); if(fr.properties.notify||fr.properties.indicate){ fr.addEventListener("characteristicvaluechanged",e=>this.onFrame(new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength)))); await fr.startNotifications(); } }catch(_){}
+    this.alive=true; this.log("BLE connecté : "+(this.port.name||"capteur"));
+    await sleep(200); this.waitBattery=true; await this.write([4,0]); await sleep(300);
+  }
+  onFrame(v){ if(!v.length) return; this.bytes+=v.length; if(settings.debug) this.log("← "+hex(v.subarray(0,24)));
+    const b0=v[0];
+    if(b0&0x80){ if(v.length<4) return; const seq=((b0&0x7F)<<8)|v[1]; const vals=[]; for(let i=2;i+1<v.length;i+=2) vals.push(v[i]|(v[i+1]<<8));
+      this.parser.stats.frames++;
+      if(this.lastSeq!==null){ const d=(seq-this.lastSeq+32768)%32768; if(this.div&&d>this.div) this.lost+=Math.round(d/this.div)-1; }
+      this.lastSeq=seq; this.onSample(vals[0],{type:"data",seq,vals}); }
+    else if(b0<2){ if(b0===0&&this.waitBattery&&v.length>=3){ this.waitBattery=false; const raw=v[1]|((v[2]&0x0F)<<8); const p=batteryPercent(raw); this.battery=p; this.log("batterie brute "+raw+(p!=null?" → "+p.toFixed(0)+" %":"")); } else this.log((b0?"erreur":"réponse")+" : "+hex(v)); }
+    else this.log("évènement "+b0+" : "+hex(v));
+  }
+  write(arr){ const b=arr instanceof Uint8Array?arr:new Uint8Array(arr);
+    this.q=this.q.then(async()=>{ try{ if(this.cmd.writeValueWithResponse) await this.cmd.writeValueWithResponse(b); else await this.cmd.writeValue(b); this.log("→ "+hex(b)); }catch(e){ this.log("écriture échouée : "+e.message); } });
+    return this.q; }
+  async start(div){ this.div=div; this.lastSeq=null; this.lost=0; const c=buildStart(1000,[{port:1,nBits:16,chMask:1,div}]);
+    if(c.length>20){ await this.write(c.slice(0,20)); await sleep(250); await this.write(c.slice(20)); } else await this.write(c); }
+  async stop(){ await this.write([9,0]); }
+  quickRelease(){ try{ this.cmd&&this.cmd.writeValueWithoutResponse&&this.cmd.writeValueWithoutResponse(new Uint8Array([9,0])); }catch(_){} try{ this.alive=false; this.port.gatt.disconnect(); }catch(_){} }
+  async disconnect(){ const was=this.alive; this.alive=false; try{ if(was) { await this.stop(); await sleep(150); } }catch(_){} try{ this.port?.gatt?.disconnect(); }catch(_){} }
+  async probe(){ const L=m=>this.log("🔎 "+m); L("BLE · "+(this.port?.name||"?")+" · connecté "+(this.port?.gatt?.connected?"oui":"non"));
+    for(const [nm,cmd] of [["batterie PLUX",[4,0]],["démarrage PLUX",null]]){ const b0=this.bytes; if(cmd){ this.waitBattery=true; await this.write(cmd); } else await this.start(this.div||RATES[settings.rate]); await sleep(1500); L(nm+" → "+(this.bytes-b0)+" octet(s) reçu(s)"); }
+    L("total reçu depuis la connexion : "+this.bytes+" octet(s)"); }
+}
+function useBle(){ return settings.link!=="serial" && BleDevice.supported(); }
+function linkSupported(){ return BleDevice.supported()||SerialDevice.supported(); }
 
 /* ------- Essai BLE (le muscleBAN BE est donné « Bluetooth Low Energy » par sa fiche technique) ------- */
 const BLE_CANDIDATES=["c566488a-0882-4e1b-a6d0-0b717e652234","6e400001-b5a3-f393-e0a9-e50e24dcca9e","0000ffe0-0000-1000-8000-00805f9b34fb","0000fff0-0000-1000-8000-00805f9b34fb","49535343-fe7d-4ae5-8fa9-9fafd205e455",0x180F,0x180A,0x1800,0x1801];
@@ -189,7 +236,7 @@ const $ = s=>document.querySelector(s);
 const store = { get(k,d){ try{ const v=BFStore.getItem("myofeed."+k); return v?JSON.parse(v):d; }catch(_){ return d; } }, set(k,v){ try{ BFStore.setItem("myofeed."+k, JSON.stringify(v)); }catch(_){} } };
 
 const RATES = {5:200,10:100,20:50,25:40,50:20};
-const settings = Object.assign({ rate:20, smooth:0.35, sound:true, sonify:false, keepAlive:true, debug:false, lo:40, hi:70, goal:"reach", labelA:"Capteur A", labelB:"Capteur B",
+const settings = Object.assign({ link:"ble", rate:20, smooth:0.35, sound:true, sonify:false, keepAlive:true, debug:false, lo:40, hi:70, goal:"reach", labelA:"Capteur A", labelB:"Capteur B",
   seriesReps:5, seriesHold:45, seriesRest:90, seriesSets:1, seriesSetRest:120, rocketProfile:"plateaux", rocketWidth:12, rocketDur:60,
   calTrials:1, endRest:120, amiFlashDur:20, amiFlashHi:60, amiFlashLo:20, amiSets:1, amiHoldTgt:70, amiHoldDur:10, amiRest:30, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
 if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; settings.v2=true; store.set("settings",settings); }
@@ -230,10 +277,10 @@ async function connectSensor(i,port){
   if(s.state!=="off"){ s.intentional=true; await disconnectSensor(i); return; }
   s.intentional=false;
   audio.unlock();
-  const useDemo = demo.on || !SerialDevice.supported();
+  const useDemo = demo.on || !linkSupported();
   if(!useDemo && !window.isSecureContext){ toast("L'accès Bluetooth exige une page en HTTPS."); return; }
   const status=(st,msg)=>{ s.state=st; s.msg=msg; renderChips(); if(st==="off"&&msg==="connexion perdue"&&!s.intentional) onLost(i); };
-  const dev = useDemo ? new DemoDevice(raw=>onSample(s,raw),status,log,i*1.7) : new SerialDevice(raw=>onSample(s,raw),status,m=>log("["+s.id+"] "+m));
+  const dev = useDemo ? new DemoDevice(raw=>onSample(s,raw),status,log,i*1.7) : new (useBle()?BleDevice:SerialDevice)(raw=>onSample(s,raw),status,m=>log("["+s.id+"] "+m));
   s.dev=dev; status("wait","connexion…");
   try{
     await dev.connect(port);
@@ -281,19 +328,19 @@ async function onLost(i){ const s=S[i]; const port=s.dev?.port||s.lastPort; log(
 function afterReco(i){ if(series.running&&series.paused){ const restart=["hold","ctrl","end"].includes(series.lostPhase);
     banner(restart?"Reconnecté ✓ La répétition coupée va recommencer.":"Reconnecté ✓","ok",[["▶ Reprendre",()=>{ if(restart&&series.phase===series.lostPhase){ series.tPhase=0; if(series.phase==="hold") series.cur={n:0,sum:0,peak:0,in:0,lo:settings.lo,hi:settings.hi}; series.buf=[]; } series.paused=false; hideBar(); }]]); }
   else banner("Reconnecté ✓","ok",[],2500); }
-async function releaseAll(reason){ let any=false; for(let i=0;i<2;i++){ const s=S[i]; if(s.state==="on"&&s.dev instanceof SerialDevice){ s.intentional=true; await disconnectSensor(i); any=true; } }
+async function releaseAll(reason){ let any=false; for(let i=0;i<2;i++){ const s=S[i]; if(s.state==="on"&&s.dev&&s.dev.real){ s.intentional=true; await disconnectSensor(i); any=true; } }
   if(any){ log("Capteur libéré : "+reason); banner("Capteur libéré ("+reason+") : disponible pour l'autre tablette.","",[["↻ Reconnecter",reconnectLast]]); } }
-async function knownPort(){ if(S[0].lastPort) return S[0].lastPort; if(!navigator.serial?.getPorts) return null; try{ const ps=await navigator.serial.getPorts(); return ps.find(p=>{ try{ return p.getInfo().bluetoothServiceClassId; }catch(_){ return false; } })||ps[0]||null; }catch(_){ return null; } }
+async function knownPort(){ if(S[0].lastPort) return S[0].lastPort; if(useBle()){ if(!navigator.bluetooth.getDevices) return null; try{ const ds=await navigator.bluetooth.getDevices(); return ds.find(d=>/muscleban|plux|bitalino/i.test(d.name||""))||null; }catch(_){ return null; } } if(!navigator.serial?.getPorts) return null; try{ const ps=await navigator.serial.getPorts(); return ps.find(p=>{ try{ return p.getInfo().bluetoothServiceClassId; }catch(_){ return false; } })||ps[0]||null; }catch(_){ return null; } }
 async function reconnectLast(){ const p=await knownPort(); if(!p){ connectSensor(0); return; } banner("Connexion au muscleBAN…"); S[0].state="off"; await connectSensor(0,p); if(S[0].state==="on") banner("Reconnecté ✓","ok",[],2500); else banner("Le capteur ne répond pas : allumé ? libre (pas connecté à l'autre tablette) ?","err",[["Réessayer",reconnectLast],["Choisir le capteur",()=>connectSensor(0)]]); }
 let lastAct=Date.now(), hiddenAt=0, hideT=null;
 ["pointerdown","keydown"].forEach(ev=>addEventListener(ev,()=>lastAct=Date.now(),true));
 const busy=()=>(typeof ami!=="undefined"&&ami.running)||series.running||rocket.running||!!recorder.cur||cal.active||(typeof game!=="undefined"&&game.running);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ hiddenAt=Date.now(); clearTimeout(hideT); hideT=setTimeout(()=>releaseAll("appli en arrière-plan"),busy()?300000:5000); }
   else { clearTimeout(hideT); if(settings.pinHash&&hiddenAt&&Date.now()-hiddenAt>settings.lockMin*60000) lockApp(); hiddenAt=0; } });
-addEventListener("pagehide",()=>{ for(const s of S){ if(s.state==="on"&&s.dev instanceof SerialDevice){ s.intentional=true; try{ s.dev.writer.write(new Uint8Array([9,0])); }catch(_){} try{ s.dev.port.close(); }catch(_){} } } });
-setInterval(()=>{ const sig=S.some(s=>s.state==="on"&&s.pct>20&&s.mvc); if(sig) lastAct=Date.now(); if(S.some(s=>s.state==="on"&&s.dev instanceof SerialDevice)&&!busy()&&Date.now()-lastAct>settings.idleMin*60000) releaseAll(settings.idleMin+" min sans activité"); },20000);
+addEventListener("pagehide",()=>{ for(const s of S){ if(s.state==="on"&&s.dev&&s.dev.real){ s.intentional=true; if(s.dev.quickRelease){ s.dev.quickRelease(); } else { try{ s.dev.writer.write(new Uint8Array([9,0])); }catch(_){} try{ s.dev.port.close(); }catch(_){} } } } });
+setInterval(()=>{ const sig=S.some(s=>s.state==="on"&&s.pct>20&&s.mvc); if(sig) lastAct=Date.now(); if(S.some(s=>s.state==="on"&&s.dev&&s.dev.real)&&!busy()&&Date.now()-lastAct>settings.idleMin*60000) releaseAll(settings.idleMin+" min sans activité"); },20000);
 /* -------- Écran de démarrage, code d'accès, sauvegarde -------- */
-async function showStart(){ const p=await knownPort(); $("#ssReco").style.display=p?"block":"none"; $("#ssInfo").textContent=SerialDevice.supported()?"":"⚠ Web Serial indisponible : Chrome Android 138+ requis, page en https."; $("#startScr").classList.add("show"); }
+async function showStart(){ const p=await knownPort(); $("#ssReco").style.display=p?"block":"none"; $("#ssInfo").textContent=linkSupported()?"":"⚠ Web Serial indisponible : Chrome Android 138+ requis, page en https."; $("#startScr").classList.add("show"); }
 $("#ssConn").onclick=()=>{ audio.unlock(); connectSensor(0); };
 $("#ssReco").onclick=()=>{ audio.unlock(); reconnectLast(); };
 $("#ssDemo").onclick=()=>{ audio.unlock(); demo.on=true; $("#startScr").classList.remove("show"); connectSensor(0); };
@@ -933,7 +980,7 @@ function drawAmi(dt){
 }
 function emptyState(){
   txt("Aucun capteur connecté",W/2,H/2-40,28,"#e8eefc");
-  txt(SerialDevice.supported()? "Appairez le muscleBAN dans les réglages Bluetooth d'Android, puis touchez « Connecter »." : "Ce navigateur n'accède pas au Bluetooth classique (Chrome Android ≥ 138 requis).",W/2,H/2+4,16,"#8c9bbd","center",600);
+  txt(linkSupported()? (useBle()?"Allumez le muscleBAN, puis touchez « Connecter ».":"Appairez le muscleBAN dans les réglages Bluetooth d'Android, puis touchez « Connecter ».") : "Ce navigateur n'accède pas au Bluetooth classique (Chrome Android ≥ 138 requis).",W/2,H/2+4,16,"#8c9bbd","center",600);
   txt("…ou essayez le mode démo dans ⚙ Réglages.",W/2,H/2+34,16,"#2dd4bf","center",700);
 }
 
@@ -1116,7 +1163,7 @@ function exportCsv(){
 }
 
 function openSettings(){
-  const m=$("#setModal"); const sup=SerialDevice.supported();
+  const m=$("#setModal"); const sup=linkSupported();
   m.innerHTML=`<h2>Réglages</h2>
   <div class="card"><b>Bluetooth</b><p class="small">${sup? "✓ Web Serial disponible.":"✗ Web Serial absent : utilisez Chrome Android 138+ (ou Chrome PC), page en HTTPS."} ${window.isSecureContext?"":"⚠ Page non sécurisée (HTTPS requis)."}</p>
   <p class="small muted">1) Allumez le muscleBAN · 2) Android › Bluetooth › appairer « muscleBAN… » (code PIN souvent 1234) · 3) Ici : Connecter.</p></div>
@@ -1126,7 +1173,7 @@ function openSettings(){
   <p class="small muted">L'appli d'origine utilise 5 Hz. Si aucune donnée n'arrive à une fréquence, revenez à 5 Hz.</p>
   <label>Lissage : <b id="vsm">${Math.round(settings.smooth*100)}</b> %</label><input type="range" id="rsm" min="0" max="0.9" step="0.05" value="${settings.smooth}">
   <div class="row"><div><label>Nom capteur A</label><input type="text" id="lblA" value="${esc(settings.labelA)}"></div><div><label>Nom capteur B</label><input type="text" id="lblB" value="${esc(settings.labelB)}"></div></div>
-  <div class="card"><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
+  <div class="card"><label>Liaison avec le muscleBAN</label><div class="row"><button class="${settings.link!=="serial"?"primary":"ghost"}" id="lkBle">Bluetooth basse consommation (recommandé)</button><button class="${settings.link==="serial"?"primary":"ghost"}" id="lkSer">Série classique</button></div><p class="small muted">Le MuscleBAN BE transmet en basse consommation, comme physioplux GO : il n'a pas besoin d'être appairé dans Android.</p><div class="toggle"><span>Keep-alive (comme l'appli d'origine)</span><button class="sw ${settings.keepAlive?"on":""}" data-sw2="keepAlive"></button></div>
   <div class="toggle"><span>Journal détaillé (octets reçus)</span><button class="sw ${settings.debug?"on":""}" data-sw2="debug"></button></div>
   <div class="small muted" id="diag"></div><div class="row" style="margin:6px 0"><button class="ghost" id="btnProbe">🔎 Tester la liaison avec le capteur A</button><button class="ghost" id="btnBle">📡 Essai en Bluetooth basse consommation</button></div><div class="log" id="logbox"></div></div>
   <div class="card"><b>Sécurité et partage du capteur</b>
@@ -1145,6 +1192,8 @@ function openSettings(){
   if($("#btnPinDel")) $("#btnPinDel").onclick=()=>{ if(!confirm("Supprimer le code d'accès ?")) return; settings.pinHash=""; saveSettings(); openSettings(); };
   $("#btnProbe").onclick=async()=>{ const d=S[0]&&S[0].dev; if(!d||!d.probe){ toast("Connectez d'abord le capteur A (pas en démo)."); return; } $("#btnProbe").disabled=true; settings.debug=true; await d.probe(); $("#btnProbe").disabled=false; };
   $("#btnBle").onclick=async()=>{ for(const x of S){ if(x.dev&&!demo.on){ try{ x.intentional=true; await x.dev.disconnect(); }catch(e){} x.dev=null; x.state="off"; } } renderChips(); settings.debug=true; $("#btnBle").disabled=true; await bleProbe(); $("#btnBle").disabled=false; };
+  $("#lkBle").onclick=()=>{ settings.link="ble"; saveSettings(); S.forEach(x=>x.lastPort=null); openSettings(); toast("Liaison basse consommation : reconnectez le capteur"); };
+  $("#lkSer").onclick=()=>{ settings.link="serial"; saveSettings(); S.forEach(x=>x.lastPort=null); openSettings(); toast("Liaison série : reconnectez le capteur"); };
   $("#btnBk").onclick=backupNow; $("#btnRs").onclick=restoreBackup;
   $("#setOv").classList.add("show");
   $("#logbox").textContent=logLines.join("\n");
@@ -1192,4 +1241,4 @@ if(new URLSearchParams(location.search).has("demo")){ demo.on=true; setTimeout((
 { const d=store.get("draft",null); if(d&&d.reps&&d.reps.length){ d.title=(d.title||"Séries")+" (interrompue)"; d.summary={reps:d.reps.length,note:"récupérée après fermeture inattendue"}; recorder.activities.push(d); store.set("session",recorder.activities); setTimeout(()=>toast("Une série interrompue a été récupérée dans le bilan."),1500); } store.set("draft",null); }
 renderChips(); renderAside(); resize(); requestAnimationFrame(frame);
 if(settings.pinHash) lockApp(); else afterUnlock();
-log("Myofeed prêt. Web Serial : "+(SerialDevice.supported()?"oui":"non")+" · contexte sécurisé : "+window.isSecureContext);
+log("Myofeed prêt. Liaison : "+(useBle()?"Bluetooth basse consommation":"série (classique)")+" · Web Bluetooth : "+(BleDevice.supported()?"oui":"non")+" · Web Serial : "+(SerialDevice.supported()?"oui":"non")+" · contexte sécurisé : "+window.isSecureContext);
