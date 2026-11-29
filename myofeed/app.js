@@ -150,7 +150,9 @@ class BleDevice{
     await this.cmd.startNotifications();
     try{ const fr=await svc.getCharacteristic(PLUX_FRAMES); if(fr.properties.notify||fr.properties.indicate){ fr.addEventListener("characteristicvaluechanged",e=>this.onFrame(new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset,e.target.value.byteOffset+e.target.value.byteLength)))); await fr.startNotifications(); } }catch(_){}
     this.alive=true; this.log("BLE connecté : "+(this.port.name||"capteur"));
-    await sleep(200); this.waitBattery=true; await this.write([4,0]); await sleep(300);
+    // même enchaînement que physioplux GO : version, description, identifiant, puis batterie
+    await sleep(200); await this.write([3,0]); await sleep(250); await this.write([3,1]); await sleep(250); await this.write([3,3]); await sleep(250);
+    this.waitBattery=true; await this.write([4,0]); await sleep(300);
   }
   onFrame(v){ if(!v.length) return; this.bytes+=v.length; if(settings.debug) this.log("← "+hex(v.subarray(0,24)));
     const b0=v[0];
@@ -158,14 +160,22 @@ class BleDevice{
       this.parser.stats.frames++;
       if(this.lastSeq!==null){ const d=(seq-this.lastSeq+32768)%32768; if(this.div&&d>this.div) this.lost+=Math.round(d/this.div)-1; }
       this.lastSeq=seq; this.onSample(vals[0],{type:"data",seq,vals}); }
-    else if(b0<2){ if(b0===0&&this.waitBattery&&v.length>=3){ this.waitBattery=false; const raw=v[1]|((v[2]&0x0F)<<8); const p=batteryPercent(raw); this.battery=p; this.log("batterie brute "+raw+(p!=null?" → "+p.toFixed(0)+" %":"")); } else this.log((b0?"erreur":"réponse")+" : "+hex(v)); }
+    else if(b0<2){ if(b0===0&&this.waitBattery&&v.length>=3&&v.length<=6){ this.waitBattery=false; const raw=v[1]|((v[2]&0x0F)<<8); const p=batteryPercent(raw); this.battery=p; this.log("batterie brute "+raw+(p!=null?" → "+p.toFixed(0)+" %":"")); } else { const t=Array.from(v.subarray(1)).every(x=>x>=32&&x<127)?" « "+String.fromCharCode(...v.subarray(1))+" »":""; this.log((b0?"erreur":"réponse")+" : "+hex(v)+t); } }
     else this.log("évènement "+b0+" : "+hex(v));
   }
   write(arr){ const b=arr instanceof Uint8Array?arr:new Uint8Array(arr);
     this.q=this.q.then(async()=>{ try{ if(this.cmd.writeValueWithResponse) await this.cmd.writeValueWithResponse(b); else await this.cmd.writeValue(b); this.log("→ "+hex(b)); }catch(e){ this.log("écriture échouée : "+e.message); } });
     return this.q; }
   async start(div){ this.div=div; this.lastSeq=null; this.lost=0; const c=buildStart(1000,[{port:1,nBits:16,chMask:1,div}]);
-    if(c.length>20){ await this.write(c.slice(0,20)); await sleep(250); await this.write(c.slice(20)); } else await this.write(c); }
+    // Le capteur traite chaque écriture BLE comme une commande : on envoie le START d'un seul bloc (Chrome négocie un MTU assez grand).
+    // Repli : en deux morceaux comme physioplux GO, si aucune donnée n'arrive.
+    const mode=settings.bleSplit?"split":"one"; const f0=this.parser.stats.frames;
+    if(mode==="one") await this.write(c); else { await this.write(c.slice(0,20)); await sleep(250); await this.write(c.slice(20)); }
+    await sleep(1500);
+    if(this.parser.stats.frames===f0&&this.alive){ this.log("aucune donnée avec le démarrage « "+(mode==="one"?"un bloc":"deux morceaux")+" » : essai de l'autre façon");
+      await this.write([9,0]); await sleep(300);
+      if(mode==="one"){ await this.write(c.slice(0,20)); await sleep(250); await this.write(c.slice(20)); } else await this.write(c);
+      await sleep(1500); if(this.parser.stats.frames>f0){ settings.bleSplit=mode==="one"; saveSettings(); this.log("✓ données reçues : réglage mémorisé"); } else this.log("toujours aucune donnée après le démarrage"); } }
   async stop(){ await this.write([9,0]); }
   quickRelease(){ try{ this.cmd&&this.cmd.writeValueWithoutResponse&&this.cmd.writeValueWithoutResponse(new Uint8Array([9,0])); }catch(_){} try{ this.alive=false; this.port.gatt.disconnect(); }catch(_){} }
   async disconnect(){ const was=this.alive; this.alive=false; try{ if(was) { await this.stop(); await sleep(150); } }catch(_){} try{ this.port?.gatt?.disconnect(); }catch(_){} }
