@@ -264,6 +264,7 @@ const settings = Object.assign({ link:"serial", rate:20, smooth:0.35, sound:true
   seriesReps:5, seriesHold:45, seriesRest:90, seriesSets:1, seriesSetRest:120, rocketProfile:"plateaux", rocketWidth:12, rocketDur:60,
   calTrials:1, endRest:120, amiFlashDur:20, amiFlashHi:60, amiFlashLo:20, amiSets:1, amiHoldTgt:70, amiHoldDur:10, amiRest:30, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
 if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; settings.v2=true; store.set("settings",settings); }
+if(!settings.v3view){ settings.seriesView="big"; settings.v3view=true; try{ store.set("settings",settings); }catch(_){} }
 if(settings.linkV!==2){ settings.link="serial"; settings.linkV=2; try{ store.set("settings",settings); }catch(_){} }
 const saveSettings=()=>store.set("settings",settings);
 
@@ -755,6 +756,7 @@ function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done
 function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   const v=settings.seriesView; if(v==="wall"||v==="garden"){ (v==="wall"?drawWallS:drawGardenS)(dt); seriesHud(); return; }
+  if(v==="big"||v==="simple"){ drawSeriesBig(v); return; }
   const s=act[0], i=S.indexOf(s), p=disp[i];
   const cx=W*0.36, cy=H*0.5, R=Math.min(W*0.26,H*0.38);
   ctx.lineWidth=22; ctx.strokeStyle="#16213a"; ctx.beginPath(); ctx.arc(cx,cy,R,0,7); ctx.stroke();
@@ -786,6 +788,45 @@ function drawSeries(dt){
   series.reps.forEach((r,k)=>{ const x=bx+k*(bw/n)+4, w2=bw/n-8; const h1=clamp(r.peak,0,maxP)/maxP*hh, h2=clamp(r.mean,0,maxP)/maxP*hh;
     ctx.fillStyle="#38bdf855"; ctx.fillRect(x,hy+hh-h1,w2,h1); ctx.fillStyle=r.ok?"#22c55e":"#f59e0b"; ctx.fillRect(x+w2*0.2,hy+hh-h2,w2*0.6,h2); });
 }
+/* ---- Vue « lisible à 3 m » (même gabarit qu'Isofeed) ---- */
+function fitTxt(t,maxW,size,weight){ let fs=size; ctx.font=(weight||400)+" "+fs+"px system-ui,sans-serif"; while(fs>11&&ctx.measureText(t).width>maxW){ fs--; ctx.font=(weight||400)+" "+fs+"px system-ui,sans-serif"; } return fs; }
+function drawSeriesBig(v){
+  const s=connected()[0], i=S.indexOf(s), p=disp[i], n=totalReps(), maxP=Math.max(110,curMax||110);
+  const left=Math.max(0,series.phaseDur-series.tPhase), ph=series.phase, work=series.running&&(ph==="hold");
+  const info="Rép. "+Math.min(Math.max(series.k,1),n)+" / "+n+(settings.seriesSets>1?" · série "+series.set+"/"+settings.seriesSets:"");
+  txt(info,W-20,28,Math.max(14,H*0.03),"#8c9bbd","right",700);
+  if(series.running&&!work){
+    const lab=series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="rest"?"Repos":ph==="setrest"?"Repos entre séries":ph==="ctrlprep"||ph==="ctrl"?"CMV de contrôle":ph==="endprep"?"Pause avant la CMV de fin":ph==="end"?"CMV de fin":phaseLabel();
+    const t=left>=60?Math.floor(left/60)+":"+String(Math.ceil(left%60)%60).padStart(2,"0"):String(Math.ceil(left));
+    fitTxt(lab,W*0.9,Math.round(H*0.06),700); txt(lab,W/2,H*0.26,Math.round(fitTxt(lab,W*0.9,Math.round(H*0.06),700)),"#8c9bbd","center",700);
+    txt(t,W/2,H*0.52,Math.round(Math.min(H*0.36,W*0.28)),ph==="ctrl"||ph==="end"?"#fde047":"#ffffff");
+    const last=series.reps[series.reps.length-1];
+    if(last&&(ph==="rest"||ph==="setrest")){ const m="Rép. "+last.rep+" : "+last.inT+" % du temps "+(settings.goal==="above"?"au-dessus du seuil":"dans la cible")+" · pic "+Math.round(last.peak)+" %"; txt(m,W/2,H*0.8,fitTxt(m,W*0.92,Math.round(H*0.04)),last.ok?"#22c55e":"#f59e0b","center",600); }
+    if(ph==="ctrl"||ph==="end"){ txt("Contraction maximale !",W/2,H*0.8,Math.round(H*0.05),"#fde047"); }
+    return; }
+  const ok=inTarget(p), col=zoneColor(p), thr=settings.goal==="reach"?settings.lo:settings.lo;
+  if(v==="simple"){
+    const x0=W*0.05,x1=W*0.95,h=H*0.42,y0=H*0.14; ctx.fillStyle="#16213a"; ctx.fillRect(x0,y0,x1-x0,h);
+    if(settings.goal==="reach"){ const a=x0+(x1-x0)*settings.lo/maxP,b=x0+(x1-x0)*settings.hi/maxP; ctx.fillStyle="#22c55e22"; ctx.fillRect(a,y0,b-a,h); }
+    ctx.fillStyle=col; ctx.fillRect(x0,y0,(x1-x0)*clamp(p,0,maxP)/maxP,h);
+    const xt=x0+(x1-x0)*clamp(thr,0,maxP)/maxP; ctx.fillStyle="#fff"; ctx.fillRect(xt-3,y0-12,6,h+24);
+    txt(Math.round(p)+" %",W/2,y0+h/2,Math.round(Math.min(h*0.62,(x1-x0)*0.22)),ok?"#04201c":"#ffffff");
+    subBig(W/2,y0+h+H*0.07,left,work); return; }
+  const gw=Math.max(36,W*0.05),gx=W*0.05,top=H*0.1,bot=H*0.92; const Y=q=>bot-clamp(q,0,maxP)/maxP*(bot-top);
+  ctx.fillStyle="#16213a"; ctx.fillRect(gx,top,gw,bot-top);
+  if(settings.goal==="reach"){ ctx.fillStyle="#22c55e33"; ctx.fillRect(gx,Y(settings.hi),gw,Y(settings.lo)-Y(settings.hi)); }
+  ctx.fillStyle=col; ctx.fillRect(gx,Y(p),gw,bot-Y(p));
+  ctx.fillStyle="#fff"; ctx.fillRect(gx-6,Y(thr)-2,gw+12,4); txt(settings.goal==="below"?"plafond":"seuil",gx+gw+10,Y(thr),Math.max(12,H*0.032),"#8c9bbd","left",600);
+  if(series.cur&&series.cur.peak){ const yp=Y(series.cur.peak); ctx.strokeStyle="#8c9bbd"; ctx.setLineDash([6,5]); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(gx-4,yp); ctx.lineTo(gx+gw+4,yp); ctx.stroke(); ctx.setLineDash([]); txt("pic",gx+gw+10,yp,Math.max(12,H*0.032),"#8c9bbd","left",600); }
+  const cx=gx+gw+(W-gx-gw)/2, size=Math.round(Math.min(H*0.4,W*0.24));
+  ctx.font="800 "+size+"px system-ui,sans-serif"; const num=Math.round(p)+""; const wN=ctx.measureText(num).width;
+  txt(num,cx,H*0.36,size,col); txt("%",cx+wN/2+size*0.05,H*0.36+size*0.12,Math.round(size*0.36),col,"left");
+  subBig(cx,H*0.62,left,work);
+}
+function subBig(x,y,left,work){ const size=Math.round(Math.max(14,H*0.045)); const parts=[(settings.goal==="reach"?"cible "+settings.lo+"–"+settings.hi:settings.goal==="below"?"rester sous "+settings.lo:"seuil "+settings.lo)+" %"];
+  const s=connected()[0]; if(s) parts.push((s.mv*1000).toFixed(0)+" µV");
+  txt(parts.join(" · "),x,y,size,"#8c9bbd","center",500);
+  if(work){ txt(left>=10?String(Math.ceil(left)):left.toFixed(1),x,y+size*2.3,Math.round(size*2.4),"#ffffff"); txt("s restantes",x,y+size*3.9,Math.round(size*0.8),"#8c9bbd","center",500); } }
 function seriesHud(){ txt(phaseLabel(),56,34,22,"#e8eefc","left"); if(series.running&&!series.paused) txt(Math.ceil(series.phaseDur-series.tPhase)+" s",W-24,30,26,"#ffffff","right"); txt("Rép. "+Math.min(series.k,totalReps())+"/"+totalReps(),W-24,60,15,"#8c9bbd","right",700); }
 function miniG(p){ const maxP=curMax, top=70, bot=H-70, x=14, w=26; ctx.fillStyle="rgba(0,0,0,.35)"; ctx.fillRect(x,top,w,bot-top); const y=v=>bot-clamp(v,0,maxP)/maxP*(bot-top); ctx.fillStyle=zoneColor(p); ctx.fillRect(x+3,y(p),w-6,bot-y(p)); ctx.fillStyle="#fff"; ctx.fillRect(x-4,y(settings.lo)-1.5,w+8,3); txt(settings.lo+"%",x+w+6,y(settings.lo),12,"#fff","left",700); }
 function drawWallS(dt,st){ st=st||series; const s=connected()[0], p=disp[S.indexOf(s)], it=(st===series?st.phase==="hold":st.running)&&inTarget(p);
@@ -1012,7 +1053,7 @@ function emptyState(){
 let lastT=perf();
 function frame(){
   const now=perf(); const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
-  updateLive(dt); seriesTick(dt); timedTick(dt); curMax=autoMax();
+  updateLive(dt); seriesTick(dt); timedTick(dt); updateFocus(); curMax=autoMax();
   ctx.clearRect(0,0,W,H); ctx.lineWidth=1; ctx.setLineDash([]); ctx.shadowBlur=0; ctx.globalAlpha=1;
   if(mode==="gauge") drawGauge(dt); else if(mode==="curve") drawCurve(); else if(mode==="rocket") drawRocket(dt); else if(mode==="series") drawSeries(dt); else if(mode==="games") drawGame(dt); else if(mode==="ami") drawAmi(dt);
   if(mode!=="bilan") drawParticles(dt);
@@ -1062,7 +1103,7 @@ function renderAside(){
     h+=`<div class="row"><div><label>Rép./série</label><input type="number" id="nReps" min="1" max="30" value="${settings.seriesReps}"></div><div><label>Séries</label><input type="number" id="nSets" min="1" max="10" value="${settings.seriesSets}"></div></div>`;
     h+=`<div class="row"><div><label>Maintien (s)</label><input type="number" id="nHold" min="1" max="300" value="${settings.seriesHold}"></div><div><label>Repos (s)</label><input type="number" id="nRest" min="1" max="600" value="${settings.seriesRest}"></div></div>`;
     if(settings.seriesSets>1) h+=`<label>Repos entre séries (s)</label><input type="number" id="nSetRest" min="5" max="900" value="${settings.seriesSetRest}">`;
-    h+=`<label>Affichage</label><div class="seg" id="viewSeg"><button data-v="ring" class="${settings.seriesView==="ring"?"on":""}">Anneau</button><button data-v="wall" class="${settings.seriesView==="wall"?"on":""}">🧱 Mur</button><button data-v="garden" class="${settings.seriesView==="garden"?"on":""}">🌱 Jardin</button></div>`;
+    h+=`<label>Affichage</label><div class="seg" id="viewSeg"><button data-v="big" class="${settings.seriesView==="big"?"on":""}">Chiffre + jauge</button><button data-v="simple" class="${settings.seriesView==="simple"?"on":""}">Barre simple</button><button data-v="ring" class="${settings.seriesView==="ring"?"on":""}">Anneau</button><button data-v="wall" class="${settings.seriesView==="wall"?"on":""}">🧱 Mur</button><button data-v="garden" class="${settings.seriesView==="garden"?"on":""}">🌱 Jardin</button></div>`;
     h+=`<div class="card"><label style="margin-top:0">CMV de contrôle pendant la série</label><select id="selCtrl">${[["0","Non"],["set","Après chaque série"],["1","Après chaque répétition"],["2","Toutes les 2 rép."],["3","Toutes les 3 rép."]].map(([v,l])=>`<option value="${v}" ${settings.ctrl===v?"selected":""}>${l}</option>`).join("")}</select>
       <div class="row"><div><label>Alerte si baisse &gt; %</label><input type="number" id="nDrop" min="5" max="50" value="${settings.ctrlDrop}"></div><div><label>Nouvelle réf. si hausse &gt; %</label><input type="number" id="nRise" min="3" max="50" value="${settings.ctrlRise}"></div></div>
       <div class="toggle"><span>CMV de fin comparée au départ</span><button class="sw ${settings.endCmv?"on":""}" data-sw="endCmv"></button></div>
@@ -1146,6 +1187,19 @@ function bindAside(){
   on("btnClear","click",()=>{ if(confirmBox()){ recorder.activities=[]; store.set("session",[]); renderBilan(); } });
 }
 let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true; clearArmed=perf(); toast("Touchez encore pour confirmer l'effacement."); return false; }
+/* ---------- Mode focus : pendant un exercice, l'écran entier pour le patient ---------- */
+let focusOn=false, runBarKey="";
+function updateFocus(){ const f=!!(series.running||timed.on||ami.running);
+  if(f!==focusOn){ focusOn=f; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
+  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0):timed.on?"t":"a"):"";
+  if(key!==runBarKey){ runBarKey=key; renderRunBar(); } }
+function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("div"); b.id="runBar"; $("#stage").appendChild(b); }
+  if(!focusOn){ b.style.display="none"; return; } b.style.display="flex"; let h="";
+  if(series.running){ h+=`<button id="rbPause">${series.paused?"▶ Reprendre":"❙❙ Pause"}</button>`; if(["rest","setrest","prep"].includes(series.phase)) h+=`<button id="rbSkip">⏭ Passer le repos</button>`; }
+  h+=`<button id="rbStop" class="danger">■ Stop</button>`; b.innerHTML=h; const on=(id,ev,fn)=>{ const el=$("#"+id); if(el) el.addEventListener(ev,fn); };
+  on("rbPause","click",()=>{ series.paused=!series.paused; runBarKey=""; });
+  on("rbSkip","click",()=>{ series.tPhase=series.phaseDur; });
+  on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); }); }
 /* ---------- Travail chronométré en Jauge / Courbe ---------- */
 const timed={on:false,phase:"",t:0,dur:30,rep:0,reps:1,rest:30,res:[]};
 function fmtDur(v){ return v<60? v+" s" : (v%60? Math.floor(v/60)+" min "+(v%60)+" s" : (v/60)+" min"); }
