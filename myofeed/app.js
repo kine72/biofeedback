@@ -1094,7 +1094,7 @@ function renderAside(){
     h+=`<div class="card small"><b>Meilleurs scores${$("#patient").value?" de "+esc($("#patient").value):""}</b><br>${Object.keys(sc).length?Object.entries(sc).map(([k,v])=>`${GAMES[k]?GAMES[k].e+" "+GAMES[k].n:k} : <b>${esc(v.label)}</b>`).join("<br>"):"Pas encore de partie."}</div>`;
     h+=`<p class="small muted">${connected().some(s=>s.mvc)?"":"⚠ Sans calibration, les % sont relatifs au plus haut niveau vu : calibrez pour des scores comparables."}</p>`;
   } else if(mode==="bilan"){
-    h+=`<h3>Bilan</h3><button class="big primary" id="btnPrint">Imprimer / PDF</button><button class="big" id="btnCsv">Exporter CSV</button><button class="ghost danger" style="width:100%;margin-top:14px" id="btnClear">Effacer l'historique</button><p class="small muted">Données stockées uniquement sur cette tablette (aucun envoi).</p>`;
+    h+=`<h3>Bilan</h3><button class="big primary" id="btnPdf">📄 PDF à partager</button><button class="big" id="btnPrint">Imprimer</button><button class="big" id="btnCsv">Exporter CSV</button><button class="ghost danger" style="width:100%;margin-top:14px" id="btnClear">Effacer l'historique</button><p class="small muted">Données stockées uniquement sur cette tablette (aucun envoi).</p>`;
   }
   a.innerHTML=h; bindAside();
 }
@@ -1141,6 +1141,7 @@ function bindAside(){
   on("rgd","input",e=>{ game.dur=+e.target.value; $("#vgd").textContent=game.dur; });
   on("btnGame","click",()=>{ audio.unlock(); game.running?endGame(false):startGame(); });
   on("btnPrint","click",()=>window.print());
+  on("btnPdf","click",()=>shareBilanPdf());
   on("btnCsv","click",exportCsv);
   on("btnClear","click",()=>{ if(confirmBox()){ recorder.activities=[]; store.set("session",[]); renderBilan(); } });
 }
@@ -1214,6 +1215,39 @@ function drawMini(c,a){
   ["A","B"].forEach((id,i)=>{ const pts=a.samples.filter(s=>s[1]===id); if(!pts.length) return; g.strokeStyle=S[i].color; g.lineWidth=1.6; g.beginPath(); pts.forEach((s,k)=>{ const x=s[0]/tMax*w, y=h-Math.min(s[2],pMax)/pMax*h; k?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke(); });
   g.fillStyle=print?"#333":"#8c9bbd"; g.font="11px system-ui"; g.fillText(pMax.toFixed(0)+" %",4,12); g.fillText((tMax/1000).toFixed(0)+" s",w-30,h-4);
 }
+/* ---------- Bilan en PDF (jsPDF, en-tête du cabinet) ---------- */
+function loadJsPDF(){ return window.jspdf?Promise.resolve():new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="../isofeed/jspdf.umd.min.js"; sc.onload=res; sc.onerror=()=>rej(new Error("jsPDF introuvable (hors ligne ?)")); document.head.appendChild(sc); }); }
+async function buildBilanPdf(){
+  await loadJsPDF(); const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"});
+  const C=t=>String(t??"").replace(/[–—]/g,"-").replace(/[→]/g,"->").replace(/[^\x20-\xFF]/g,"");
+  let y=window.BRAND?await BRAND.pdfHeader(d):16; const pat=$("#patient").value||"";
+  const np=need=>{ if(y+need>282){ d.addPage(); y=16; } };
+  d.setFont("helvetica","bold"); d.setFontSize(15); d.text("Bilan de séance EMG",15,y); y+=6;
+  d.setFont("helvetica","normal"); d.setFontSize(10.5); d.text(C((pat?pat+" · ":"")+new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})),15,y); y+=8;
+  const acts=recorder.activities.filter(a=>!pat||!a.patient||a.patient===pat);
+  if(!acts.length){ d.text("Aucune activité enregistrée.",15,y); }
+  for(const a of acts){
+    np(30); d.setDrawColor(210); d.line(15,y-3,195,y-3);
+    d.setFont("helvetica","bold"); d.setFontSize(11.5); d.text(C(a.title),15,y+1);
+    d.setFont("helvetica","normal"); d.setFontSize(9); d.setTextColor(110); d.text(C(new Date(a.time).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+(a.duration?" · "+a.duration+" s":"")),195,y+1,{align:"right"}); d.setTextColor(0); y+=6;
+    d.setFontSize(9.5);
+    if(a.meta&&a.meta.lo!=null){ d.text(C(a.meta.goal==="above"?"Seuil : "+a.meta.lo+" % CMV (au-dessus)":"Zone : "+(a.meta.goal==="below"?"sous "+a.meta.lo:a.meta.lo+"-"+a.meta.hi)+" % CMV"),15,y); y+=5; }
+    if(a.kind==="calib"&&a.results){ Object.entries(a.results).forEach(([id,r])=>{ np(6); d.text(C("Capteur "+id+" : CMV "+(r.mvc*1000).toFixed(0)+" µV · repos "+(r.rest*1000).toFixed(1)+" µV"+(r.cv!=null?" · CV "+r.cv.toFixed(0)+" %":"")),15,y); y+=5; }); }
+    if(a.summary&&Object.keys(a.summary).length){ const t=Object.entries(a.summary).map(([k,v])=>k.replace(/_/g," ")+" : "+v).join("   ·   "); const ln=d.splitTextToSize(C(t),180); np(ln.length*4.5); d.text(ln,15,y); y+=ln.length*4.5+1; }
+    if(a.samples&&a.samples.length>5){ np(40); const cv=document.createElement("canvas"); cv.style.cssText="position:fixed;left:-3000px;top:0;width:900px;height:200px"; document.body.appendChild(cv); try{ drawMini(cv,a); d.addImage(cv.toDataURL("image/png"),"PNG",15,y,180,40); y+=42; }catch(e){} cv.remove(); }
+    if(a.reps&&a.reps.length){ np(10); d.setFont("helvetica","bold"); const cols=[["Rép.",15],["Seuil",35],["Pic %",60],["Moyenne %",85],["Temps en cible",115]]; cols.forEach(([t,x])=>d.text(t,x,y)); d.setFont("helvetica","normal"); y+=4.5;
+      a.reps.forEach(r=>{ np(5); [String((r.set&&a.meta?.sets>1?r.set+".":"")+r.rep),r.seuil!=null?String(r.seuil):"-",r.peak!=null?r.peak.toFixed(0):"-",r.mean!=null?r.mean.toFixed(0):"-",r.inT!=null?r.inT.toFixed(0)+" %":"-"].forEach((v,q)=>d.text(C(v),cols[q][1],y)); y+=4.5; }); y+=1; }
+    if(a.ami&&a.ami.results){ a.ami.results.forEach((r,q)=>{ np(5); d.text(C((a.ami.type==="flash"?"Série ":"Rép. ")+(q+1)+" : "+(a.ami.type==="flash"?(r.n??"-")+" contractions"+(r.peaks&&r.peaks.length?" · pics "+r.peaks.join(" / ")+" %":""):(r.held!=null?r.held.toFixed(1)+" s tenues":"")+(r.drop!=null?" · chute "+r.drop.toFixed(0)+" %":""))),15,y); y+=4.5; }); }
+    if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1),c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]); np(6); d.text(C("Activation maximale (% du départ) : "+pts.map(q=>q[0]+" "+Math.round(q[1])+" %").join(" -> ")),15,y); y+=5; }
+    y+=4;
+  }
+  d.setFontSize(8); d.setTextColor(140); d.text(C((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Myofeed · muscleBAN"),15,290);
+  return d.output("blob");
+}
+async function shareBilanPdf(){ try{ const blob=await buildBilanPdf(); const pat=($("#patient").value||"patient").replace(/[^\w\-]+/g,"_"); const name="Bilan_EMG_"+pat+"_"+new Date().toISOString().slice(0,10)+".pdf"; const file=new File([blob],name,{type:"application/pdf"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})) await navigator.share({files:[file],title:"Bilan EMG",text:"Bilan de séance EMG"});
+  else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),3000); toast("PDF téléchargé"); } }
+  catch(e){ if(e.name!=="AbortError"){ log("PDF : "+e.message); toast("Erreur PDF : "+e.message); } } }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function exportCsv(){
   const rows=[["activite","heure","patient","t_ms","capteur","pct_cmv"]];
