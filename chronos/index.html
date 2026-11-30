@@ -46,6 +46,25 @@ main{flex:1;padding:12px;max-width:1100px;width:100%;margin:0 auto}
 .preset{font-size:15px}
 .flash{animation:fl .6s 2}@keyframes fl{50%{background:#2FB3A2}}
 details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
+/* plein écran pendant l'exercice */
+body.run header,body.run nav,body.run #tPresets,body.run #tCustomRow,body.run .hint,body.run #iPresets,body.run #iDet,body.run #mPresets,body.run #mSet{display:none!important}
+body.run main{max-width:none;padding:8px;display:flex;flex-direction:column}
+body.run .view.on{flex:1;display:flex;flex-direction:column}
+body.run .card{flex:1;display:flex;flex-direction:column;margin:0;padding:10px}
+body.run #tBig{flex:1;display:flex;align-items:center;justify-content:center;font-size:min(40vw,58vh);letter-spacing:-.04em}
+body.run .bar{height:22px;border-radius:11px}
+body.run #iPhase{flex:1;display:flex;flex-direction:column;justify-content:center;margin-top:0}
+body.run #iTitle{font-size:clamp(24px,5.5vw,56px)}
+body.run #iBig{font-size:min(36vw,48vh);letter-spacing:-.04em}
+body.run #iNext{font-size:clamp(16px,3vw,28px)}
+body.run .timeline div{height:18px}
+body.run .tempo{flex:1;margin-top:0!important}
+body.run #track{min-height:0;height:auto;width:clamp(110px,24vw,260px)}
+body.run #mTitle{font-size:clamp(26px,6vw,64px)}
+body.run #mBig{font-size:min(30vw,40vh)!important}
+body.run #mInfo{font-size:clamp(16px,3vw,28px)}
+body.run .ctrl button{min-height:64px;font-size:20px}
+body.run .tempo>div:last-child{justify-content:center}
 @media (max-width:640px){.tempo{gap:10px}#track{min-height:52vh}}
 </style>
 </head>
@@ -60,9 +79,9 @@ details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
     <div class="big" id="tBig">0:00</div>
     <div class="bar" style="margin-top:12px"><i id="tBar"></i></div>
     <div class="grid" style="margin-top:14px" id="tPresets"></div>
-    <div class="row" style="margin-top:10px;align-items:flex-end"><div><label>Autre durée (s)</label><input type="number" id="tCustom" min="5" max="3600" value="60"></div><button id="tGo" style="flex:0 0 auto">▶ Lancer</button></div>
+    <div class="row" id="tCustomRow" style="margin-top:10px;align-items:flex-end"><div><label>Autre durée (s)</label><input type="number" id="tCustom" min="5" max="3600" value="60"></div><button id="tGo" style="flex:0 0 auto">▶ Lancer</button></div>
     <div class="ctrl"><button id="tPlus">+15 s</button><button id="tPause">❙❙ Pause</button><button id="tReset">↺</button></div>
-    <p class="small mu" style="text-align:center">Toucher un préréglage le lance aussitôt · bips à 3-2-1 · voix « Série ! » à la fin</p>
+    <p class="small mu hint" style="text-align:center">Toucher un préréglage le lance aussitôt · bips à 3-2-1 · voix « Série ! » à la fin</p>
   </div>
 </section>
 <!-- INTERVALLES -->
@@ -98,7 +117,7 @@ details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
       </div>
     </div>
     <div class="ctrl"><button class="pri" id="mStart">▶ Démarrer</button><button id="mPause" style="display:none">❙❙ Pause</button><button class="bad" id="mStop" style="display:none">■ Stop</button></div>
-    <p class="small mu">Tempo noté lent-pause bas-rapide-pause haut (ex. 3-1-1-0). Inversez le sens si la phase lente se fait vers le haut (tirage, Nordic…).</p>
+    <p class="small mu hint">Tempo noté lent-pause bas-rapide-pause haut (ex. 3-1-1-0). Inversez le sens si la phase lente se fait vers le haut (tirage, Nordic…).</p>
   </div>
 </section>
 </main>
@@ -120,6 +139,10 @@ $("#bVoice").onclick=()=>{voiceOn=!voiceOn;LS.set("voice",voiceOn);renderVoice()
 let WL=null;async function wake(on){try{if(on&&navigator.wakeLock&&!WL){WL=await navigator.wakeLock.request("screen");WL.addEventListener("release",()=>WL=null)}else if(!on&&WL){WL.release();WL=null}}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(T.run||I.run||M.run))wake(true)});
 const now=()=>performance.now()/1000;
+/* ---- plein écran pendant l'exercice (reste 4 s sur « Terminé ») ---- */
+let doneAt=-99;function fsOn(){try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
+function fsOff(){try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}catch(e){}}
+let runCls=false;function runMode(){const on=T.run||I.run||M.run||now()-doneAt<4;if(on!==runCls){runCls=on;document.body.classList.toggle("run",on);if(!on)fsOff()}}
 /* ---- onglets ---- */
 $$("#nav button").forEach(b=>b.onclick=()=>{$$("#nav button").forEach(x=>x.classList.toggle("on",x===b));$$(".view").forEach(v=>v.classList.toggle("on",v.id===b.dataset.v));LS.set("tab",b.dataset.v)});
 {const t=LS.get("tab","vTimer");const b=$(`#nav [data-v="${t}"]`);if(b)b.click()}
@@ -130,13 +153,13 @@ const TPRE=[15,90,120,180];
 $("#tPresets").innerHTML=TPRE.map(v=>`<button class="preset" data-t="${v}">${v<60?v+" s":v%60?Math.floor(v/60)+" min "+v%60:v/60+" min"}${v>=60?" ("+v+" s)":""}</button>`).join("");
 $$("#tPresets button").forEach(b=>b.onclick=()=>tStart(+b.dataset.t));
 $("#tGo").onclick=()=>tStart(clamp(+$("#tCustom").value||60,5,3600));
-function tStart(d){ac();T.run=true;T.paused=false;T.dur=d;T.end=now()+d;T.last=null;$("#tCard").classList.remove("flash");$$("#tPresets button").forEach(b=>b.classList.toggle("on",+b.dataset.t===d));$("#tPause").textContent="❙❙ Pause";wake(true);beep(660,0.08)}
+function tStart(d){ac();fsOn();T.run=true;T.paused=false;T.dur=d;T.end=now()+d;T.last=null;$("#tCard").classList.remove("flash");$$("#tPresets button").forEach(b=>b.classList.toggle("on",+b.dataset.t===d));$("#tPause").textContent="❙❙ Pause";wake(true);beep(660,0.08)}
 $("#tPlus").onclick=()=>{if(!T.run){tStart(15);return}if(T.paused){T.left+=15}else T.end+=15;T.dur+=15};
 $("#tPause").onclick=()=>{if(!T.run)return;if(!T.paused){T.paused=true;T.left=T.end-now();$("#tPause").textContent="▶ Reprendre"}else{T.paused=false;T.end=now()+T.left;$("#tPause").textContent="❙❙ Pause"}};
-$("#tReset").onclick=()=>{T.run=false;T.paused=false;$("#tBig").textContent="0:00";$("#tBar").style.width="0";$$("#tPresets button").forEach(b=>b.classList.remove("on"));wake(false)};
+$("#tReset").onclick=()=>{doneAt=-99;T.run=false;T.paused=false;$("#tBig").textContent="0:00";$("#tBar").style.width="0";$$("#tPresets button").forEach(b=>b.classList.remove("on"));wake(false)};
 function tTick(){if(!T.run)return;const left=T.paused?T.left:T.end-now();$("#tBig").textContent=fmt(left);$("#tBar").style.width=(100*(1-left/T.dur)).toFixed(1)+"%";
   const sec=Math.ceil(left);if(!T.paused&&sec!==T.last){T.last=sec;if(sec<=3&&sec>=1)beep(660,0.1)}
-  if(!T.paused&&left<=0){T.run=false;$("#tBig").textContent="0:00";$("#tBar").style.width="100%";endTone();say("Série !");$("#tCard").classList.add("flash");wake(false)}}
+  if(!T.paused&&left<=0){T.run=false;$("#tBig").textContent="0:00";$("#tBar").style.width="100%";endTone();say("Série !");doneAt=now();$("#tCard").classList.add("flash");wake(false)}}
 
 /* ================= INTERVALLES ================= */
 const IBASE=[{n:"Rio 45 / 90 × 5",work:45,rest:90,reps:5,sets:1,setRest:120,prep:5},{n:"30 / 30 × 5",work:30,rest:30,reps:5,sets:1,setRest:120,prep:5},{n:"Tabata 20 / 10 × 8",work:20,rest:10,reps:8,sets:1,setRest:60,prep:5}];
@@ -152,12 +175,12 @@ function iPlan(){const s=[];if(IC.prep>0)s.push({ty:"prep",d:IC.prep});for(let s
   const tot=s.reduce((a,x)=>a+x.d,0);$("#iTimeline").innerHTML=s.map((x,k)=>`<div data-k="${k}" style="flex:${x.d};background:${x.ty==="work"?"#1f5130":x.ty==="prep"?"#4a4514":"#173a52"}"></div>`).join("");$("#iTimeline").title="Durée totale "+fmt(tot)}
 function iIdle(){$("#iPhase").className="phase idle";$("#iTitle").textContent="Prêt";$("#iBig").textContent=fmt(IC.work);const tot=I.steps.reduce((a,x)=>a+x.d,0);$("#iNext").textContent=`${IC.reps} rép.${IC.sets>1?" × "+IC.sets+" séries":""} · durée totale ${fmt(tot)}`}
 function iBtns(){$("#iStart").style.display=I.run?"none":"";["iPause","iSkip","iStop"].forEach(id=>$("#"+id).style.display=I.run?"":"none");$("#iPause").textContent=I.paused?"▶ Reprendre":"❙❙ Pause"}
-$("#iStart").onclick=()=>{ac();iPlan();I.run=true;I.paused=false;I.k=0;I.t0=now();I.last=null;$("#iDet").open=false;iBtns();wake(true);iAnnounce()};
+$("#iStart").onclick=()=>{ac();fsOn();iPlan();I.run=true;I.paused=false;I.k=0;I.t0=now();I.last=null;$("#iDet").open=false;iBtns();wake(true);iAnnounce()};
 $("#iPause").onclick=()=>{if(!I.paused){I.paused=true;I.pauseAt=now()}else{I.paused=false;I.t0+=now()-I.pauseAt}iBtns()};
 $("#iSkip").onclick=()=>{iNextStep()};
-$("#iStop").onclick=()=>{I.run=false;iBtns();iIdle();$$("#iTimeline div").forEach(d=>d.style.opacity="");wake(false)};
+$("#iStop").onclick=()=>{doneAt=-99;I.run=false;iBtns();iIdle();$$("#iTimeline div").forEach(d=>d.style.opacity="");wake(false)};
 function iAnnounce(){const x=I.steps[I.k];if(!x)return;if(x.ty==="work"){beep(1046,0.3);say(x.r===1&&x.st===1?"C'est parti":"Travail")}else if(x.ty==="prep")say("Préparez-vous");else{beep(523,0.25);say(x.ty==="setrest"?"Repos entre séries":"Repos")}}
-function iNextStep(){I.k++;I.t0=now();I.last=null;if(I.k>=I.steps.length){I.run=false;iBtns();$("#iPhase").className="phase idle";$("#iTitle").textContent="Terminé ✓";$("#iBig").textContent="0:00";$("#iNext").textContent="";endTone();say("Terminé, bravo");wake(false);return}iAnnounce()}
+function iNextStep(){I.k++;I.t0=now();I.last=null;if(I.k>=I.steps.length){I.run=false;iBtns();$("#iPhase").className="phase idle";$("#iTitle").textContent="Terminé ✓";$("#iBig").textContent="0:00";$("#iNext").textContent="";endTone();say("Terminé, bravo");doneAt=now();wake(false);return}iAnnounce()}
 function iTick(){if(!I.run)return;const x=I.steps[I.k];const el=(I.paused?I.pauseAt:now())-I.t0;const left=x.d-el;
   $("#iPhase").className="phase "+(x.ty==="work"?"work":x.ty==="prep"?"prep":"rest");
   $("#iTitle").textContent=(I.paused?"PAUSE · ":"")+(x.ty==="work"?"TRAVAIL":x.ty==="prep"?"PRÉPARATION":x.ty==="setrest"?"REPOS ENTRE SÉRIES":"REPOS")+(x.r?` · rép. ${x.r} / ${IC.reps}`:"")+(IC.sets>1&&x.st?` · série ${x.st} / ${IC.sets}`:"");
@@ -182,15 +205,15 @@ function dirWord(ph){const down=(ph==="ecc")!==MC.inv;return ph==="ecc"||ph==="c
 function mIdle(){M.pos=0;mBall(0);$("#mTitle").textContent="Prêt";$("#mBig").textContent=MC.n;$("#mInfo").textContent=`${MC.reps} rép. × ${MC.sets} série${MC.sets>1?"s":""} · ${(PH().reduce((a,x)=>a+x[1],0)*MC.reps).toFixed(0)} s par série`}
 function mBall(pos){$("#ball").style.top=(12+pos*76)+"%"}
 function mBtns(){$("#mSet").style.display=M.run?"none":"";$("#mBig").style.fontSize=M.run?"clamp(80px,22vw,220px)":"";$("#mStart").style.display=M.run?"none":"";["mPause","mStop"].forEach(id=>$("#"+id).style.display=M.run?"":"none");$("#mPause").textContent=M.paused?"▶ Reprendre":"❙❙ Pause"}
-$("#mStart").onclick=()=>{ac();if(!PH().length)return;M.run=true;M.paused=false;M.rep=1;M.set=1;M.seq=PH();M.pi=-1;M.phase="prep";M.t0=now();M.dur=3;M.last=null;mBtns();wake(true);say("Préparez-vous")};
+$("#mStart").onclick=()=>{ac();if(!PH().length)return;fsOn();M.run=true;M.paused=false;M.rep=1;M.set=1;M.seq=PH();M.pi=-1;M.phase="prep";M.t0=now();M.dur=3;M.last=null;mBtns();wake(true);say("Préparez-vous")};
 $("#mPause").onclick=()=>{if(!M.paused){M.paused=true;M.pauseAt=now()}else{M.paused=false;M.t0+=now()-M.pauseAt}mBtns()};
-$("#mStop").onclick=()=>{M.run=false;mBtns();mIdle();wake(false)};
+$("#mStop").onclick=()=>{doneAt=-99;M.run=false;mBtns();mIdle();wake(false)};
 function mGo(phase,dur){M.phase=phase;M.dur=dur;M.t0=now();M.last=null}
 function mNext(){if(M.phase==="prep"||M.phase==="rest"){M.pi=0;mGo(M.seq[0][0],M.seq[0][1]);mCue();return}
   M.pi++;if(M.pi<M.seq.length){mGo(M.seq[M.pi][0],M.seq[M.pi][1]);mCue();return}
   if(M.rep<MC.reps){M.rep++;M.pi=0;mGo(M.seq[0][0],M.seq[0][1]);mCue();return}
   if(M.set<MC.sets){M.set++;M.rep=1;mGo("rest",Math.max(3,MC.rest));endTone();say("Repos");return}
-  M.run=false;mBtns();$("#mTitle").textContent="Terminé ✓";$("#mBig").textContent="";endTone();say("Terminé, bravo");wake(false)}
+  M.run=false;mBtns();$("#mTitle").textContent="Terminé ✓";$("#mBig").textContent="";endTone();say("Terminé, bravo");doneAt=now();wake(false)}
 function mCue(){const ph=M.phase;if(ph==="ecc"){beep(440,0.18);say(dirWord("ecc")+" lentement")}else if(ph==="con"){beep(1046,0.12);say(dirWord("con"))}else{beep(700,0.06)}}
 function mTick(){if(!M.run)return;const el=(M.paused?M.pauseAt:now())-M.t0,left=M.dur-el,f=clamp(el/M.dur,0,1);
   const lowPos=1,highPos=0;let pos=M.pos;const ph=M.phase;
@@ -208,7 +231,7 @@ function mTick(){if(!M.run)return;const el=(M.paused?M.pauseAt:now())-M.t0,left=
   if(!M.paused&&left<=0)mNext()}
 
 /* ---- boucle ---- */
-function loop(){tTick();iTick();mTick();requestAnimationFrame(loop)}
+function loop(){tTick();iTick();mTick();runMode();requestAnimationFrame(loop)}
 iPresets();iFill();iPlan();iIdle();mPresets();mFill();mIdle();requestAnimationFrame(loop);
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 window.__appReady=true;
