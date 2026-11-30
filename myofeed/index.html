@@ -138,15 +138,13 @@ body.focus .hold{bottom:90px}
     <div class="chip" id="chipB"><div class="dot"></div><div><div class="nm">B · <span data-lbl>Capteur B</span></div><div class="sub" data-sub>optionnel</div></div><button data-act="conn">Connecter</button></div>
   </header>
   <nav id="nav">
-    <button data-mode="gauge" class="active">▮ Jauge</button>
-    <button data-mode="curve">〜 Courbe</button>
-    <button data-mode="rocket">🚀 Fusée</button>
-    <button data-mode="series">⟳ Séries</button>
+    <button data-mode="calib" class="active">① Calibration</button>
+    <button data-mode="series">② Séries</button>
     <button data-mode="ami">⚡ AMI</button>
     <button data-mode="games">🎮 Jeux</button>
     <button data-mode="bilan">☰ Bilan</button>
     <div class="right">
-      <button id="btnCal" class="primary">Calibrer CMV</button>
+      <button id="btnCal" class="primary" style="display:none">Calibrer CMV</button>
       <button id="btnFs" class="ghost" title="Plein écran">⛶</button>
       <button id="btnSet" class="ghost" title="Réglages">⚙</button>
     </div>
@@ -185,7 +183,7 @@ body.focus .hold{bottom:90px}
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("myofeed",{lsMatch:k=>k.startsWith("myofeed."),
  split:{"myofeed.session":v=>{const arr=JSON.parse(v)||[];return {main:{nb:arr.length},items:arr.map((a,i)=>({dir:"activites",id:(a.time||i)+"_"+String(a.kind||"x"),date:a.time||Date.now(),data:a})),dirs:["activites"]};}},
- join:{"myofeed.session":(main,items)=>JSON.stringify((items.activites||[]).sort((a,b)=>(a.time||0)-(b.time||0)))}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=20";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"myofeed.session":(main,items)=>JSON.stringify((items.activites||[]).sort((a,b)=>(a.time||0)-(b.time||0)))}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=21";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>

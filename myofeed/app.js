@@ -264,6 +264,7 @@ const settings = Object.assign({ link:"serial", rate:20, smooth:0.35, sound:true
   seriesReps:5, seriesHold:45, seriesRest:90, seriesSets:1, seriesSetRest:120, rocketProfile:"plateaux", rocketWidth:12, rocketDur:60,
   calTrials:1, endRest:120, amiFlashDur:20, amiFlashHi:60, amiFlashLo:20, amiSets:1, amiHoldTgt:70, amiHoldDur:10, amiRest:30, ctrl:"0", ctrlDrop:15, ctrlRise:10, endCmv:true, seriesView:"ring", idleMin:5, lockMin:5, pinHash:"" }, store.get("settings",{}));
 if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; settings.v2=true; store.set("settings",settings); }
+if(settings.seriesView==="simple") settings.seriesView="curve";
 if(!settings.v3view){ settings.seriesView="big"; settings.v3view=true; try{ store.set("settings",settings); }catch(_){} }
 if(settings.linkV!==2){ settings.link="serial"; settings.linkV=2; try{ store.set("settings",settings); }catch(_){} }
 const saveSettings=()=>store.set("settings",settings);
@@ -313,7 +314,7 @@ async function connectSensor(i,port){
     await dev.start(RATES[settings.rate]);
     if(!useDemo){ s.lastPort=dev.port; } $("#startScr").classList.remove("show"); hideBar();
     s.ema=0; s.hist=[]; s.frames=0; s.rateT0=0;
-    status("on", useDemo?"démo":"connecté");
+    status("on", useDemo?"démo":"connecté"); try{ renderAside(); }catch(_){}
     if(useDemo){ demo.on=true; showDemoUI(); }
     restoreCalibration(s);
     keepAwake();
@@ -398,10 +399,10 @@ const cal = {
   open(){
     if(!connected().length){ toast("Connectez d'abord un capteur."); return; }
     this.results={}; connected().forEach(s=>this.results[s.id]={rest:0,trials:[]});
-    this.step=0; $("#calOv").classList.add("show"); this.render("intro"); this.bindTr();
+    this.step=0; $("#calOv").classList.add("show"); this.run();
   },
   bindTr(){ document.querySelectorAll("#calTr button").forEach(b=>b.onclick=()=>{ settings.calTrials=+b.dataset.t; saveSettings(); this.render("intro"); this.bindTr(); }); },
-  close(){ this.active=false; this.cancel=true; $("#calOv").classList.remove("show"); },
+  close(){ this.active=false; this.cancel=true; $("#calOv").classList.remove("show"); try{ renderAside(); }catch(_){} },
   render(stage, extra){
     const m=$("#calModal"); const tot=(settings.calTrials||1)+1; const st=this.step;
     const steps='<div class="steps">'+Array.from({length:tot},(_,i)=>'<div class="'+(i<st?"done":i===st?"cur":"")+'"></div>').join("")+"</div>";
@@ -415,11 +416,11 @@ const cal = {
     } else if(stage==="done"){
       const rows=Object.entries(this.results).map(([id,r])=>'<tr><td>'+(id==="A"?settings.labelA:settings.labelB)+'</td><td>'+(r.rest*1000).toFixed(1)+' µV</td><td>'+r.trials.map(x=>(x*1000).toFixed(0)).join(" / ")+' µV</td><td><b>'+(r.mvc*1000).toFixed(0)+' µV</b></td><td>'+(r.trials.length>1?r.cv.toFixed(0)+' %':'—')+'</td></tr>').join("");
       const warn=Object.values(this.results).some(r=>r.cv>15)?'<p style="color:var(--warn)">⚠ Variabilité > 15 % entre essais : CMV peut-être sous-maximale (douleur, appréhension, consigne). Recommencer ?</p>':"";
-      m.innerHTML='<h2>Calibration terminée</h2>'+steps+'<table><tr><th>Capteur</th><th>Repos</th><th>Essais</th><th>CMV</th><th>CV</th></tr>'+rows+'</table>'+warn+'<div class="row" style="margin-top:18px"><button class="ghost" onclick="cal.open()">Recommencer</button><button class="primary" onclick="cal.close()">Valider</button></div>';
+      m.innerHTML='<h2>Calibration terminée</h2>'+steps+'<table><tr><th>Capteur</th><th>Repos</th><th>Essais</th><th>CMV</th><th>CV</th></tr>'+rows+'</table>'+warn+'<div class="row" style="margin-top:18px"><button class="ghost" onclick="cal.open()">Refaire</button><button class="primary" onclick="cal.close();setMode(\'series\')">Aller aux séries →</button></div>';
     }
   },
   async countdown(sec, title, msg, collectFn){
-    this.render("phase",{title,msg}); const c=$("#calCount"); const t0=perf();
+    this.render("phase",{title,msg}); const c=$("#calCount"); const t0=perf(); this._t0=t0; this._lb=null;
     while(perf()-t0<sec*1000){ if(this.cancel) throw new Error("annulé"); c.textContent=Math.ceil(sec-(perf()-t0)/1000); collectFn&&collectFn(); await sleep(60); }
   },
   liveBars(ref){ connected().forEach(s=>{ const el=$("#cb"+s.id); if(el) el.style.width=clamp(s.mv/(ref[s.id]||0.3)*100,0,100)+"%"; }); },
@@ -428,9 +429,8 @@ const cal = {
     try{
       // repos
       this.step=0; this.buf={};
-      await this.countdown(2,"Repos","Relâchez complètement…");
-      this.buf={}; let tick=0;
-      await this.countdown(4,"Repos","Ne bougez plus, muscle relâché", ()=>{ this.liveBars({}); });
+      this.buf={};
+      await this.countdown(5,"Préparez-vous","Muscle relâché : la contraction démarre à 0", ()=>{ this.liveBars({}); const c=Math.ceil(5-(perf()-this._t0)/1000); if(c<=3&&c>=1&&c!==this._lb){ this._lb=c; audio.beep(660,0.1); } });
       for(const s of connected()){
         const arr=(this.buf[s.id]||[]); const raws=arr.map(x=>x.raw).sort((a,b)=>a-b); const med=raws[raws.length>>1]||0;
         s.centered = med>20000 && med<45000;   // garde-fou si le flux n'est pas une enveloppe
@@ -442,11 +442,10 @@ const cal = {
       const NT=settings.calTrials||1;
       for(let n=1;n<=NT;n++){
         this.step=n;
-        audio.beep(660,0.12);
-        await this.countdown(3,"CMV · essai "+n,"Préparez-vous…");
+        if(n>1){ await this.countdown(5,"Essai "+n+" · préparez-vous","La contraction démarre à 0", ()=>{ const c=Math.ceil(5-(perf()-this._t0)/1000); if(c<=3&&c>=1&&c!==this._lb){ this._lb=c; audio.beep(660,0.1); } }); }
         this.buf={}; audio.beep(990,0.25);
         const ref={}; connected().forEach(s=>ref[s.id]=Math.max(0.15,...this.results[s.id].trials, 0));
-        await this.countdown(4,"CMV · essai "+n,"POUSSEZ ! Plus fort, plus fort…", ()=>this.liveBars(ref));
+        await this.countdown(5,"Contractez !"+(NT>1?" · essai "+n+"/"+NT:""),"Le plus fort possible… on garde le meilleur", ()=>this.liveBars(ref));
         audio.beep(440,0.3);
         for(const s of connected()){
           const r=this.results[s.id]; const arr=this.buf[s.id]||[];
@@ -517,7 +516,7 @@ let W=0,H=0,DPR=1;
 function resize(){ const r=cv.getBoundingClientRect(); DPR=Math.min(2,window.devicePixelRatio||1); W=r.width; H=r.height; cv.width=W*DPR; cv.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
 new ResizeObserver(resize).observe($("#stage"));
 
-let mode="gauge";
+let mode="calib";
 let curMax=110, lastGeo=null;
 function autoMax(){ let pk=0; const now=perf(); connected().forEach(s=>{ for(const h of s.hist){ if(now-h.t<10000&&h.p>pk) pk=h.p; } });
   const ref=settings.goal==="reach"?settings.hi:settings.lo; const des=Math.max(60, ref+25, pk*1.15); curMax+= (des-curMax)*0.04; return curMax; }
@@ -592,9 +591,11 @@ function drawGauge(dt){
 }
 
 /* ---- Courbe ---- */
+const curveFrozen={on:false,t:0,snap:{}};
+function toggleFreeze(){ if(curveFrozen.on){ curveFrozen.on=false; } else { curveFrozen.on=true; curveFrozen.t=perf(); curveFrozen.snap={}; connected().forEach(x=>curveFrozen.snap[x.id]=x.hist.slice()); } runBarKey=""; }
 function drawCurve(){
   const act=connected(); if(!act.length){ emptyState(); return; }
-  const L=56,R=W-20,T=30,B=H-40, win=curveWin*1000, now=perf(); const maxP=curMax; lastGeo={top:T,bot:B,maxP};
+  const L=56,R=W-20,T=30,B=H-40, win=curveWin*1000, now=curveFrozen.on?curveFrozen.t:perf(); const maxP=curMax; lastGeo={top:T,bot:B,maxP};
   const x=t=>R-(now-t)/win*(R-L), y=p=>B-clamp(p,0,maxP)/maxP*(B-T);
   ctx.strokeStyle="#25324e"; ctx.lineWidth=1;
   for(let p=0;p<=maxP;p+=20){ ctx.beginPath(); ctx.moveTo(L,y(p)); ctx.lineTo(R,y(p)); ctx.stroke(); txt(p+"%",L-8,y(p),12,"#5b6b8c","right",600); }
@@ -605,7 +606,7 @@ function drawCurve(){
   act.forEach(s=>{
     ctx.save(); ctx.beginPath(); ctx.rect(L,T-10,R-L,B-T+10); ctx.clip();
     ctx.strokeStyle=s.color; ctx.lineWidth=3; ctx.lineJoin="round"; ctx.beginPath(); let first=true, fx0=R, lx=R;
-    for(const h of s.hist){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;fx0=X;} else ctx.lineTo(X,Y); lx=X; }
+    for(const h of (curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist)){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;fx0=X;} else ctx.lineTo(X,Y); lx=X; }
     if(act.length===1){ ctx.save(); ctx.globalAlpha=0; ctx.stroke(); ctx.restore(); let pv=null,col=null; ctx.lineWidth=3.5;
       for(const h of s.hist){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p),c=inTarget(h.p)?"#22c55e":"#f43f5e"; if(pv){ if(c!==col){ if(col) ctx.stroke(); ctx.beginPath(); ctx.strokeStyle=c; ctx.moveTo(pv[0],pv[1]); col=c; } ctx.lineTo(X,Y); } pv=[X,Y]; } if(col) ctx.stroke();
       ctx.beginPath(); first=true; for(const h of s.hist){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;} else ctx.lineTo(X,Y);} }
@@ -757,6 +758,14 @@ function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   const v=settings.seriesView; if(v==="wall"||v==="garden"){ (v==="wall"?drawWallS:drawGardenS)(dt); seriesHud(); return; }
   if(v==="big"||v==="simple"){ drawSeriesBig(v); return; }
+  if(v==="curve"){ if(series.running&&series.phase!=="hold"){ drawSeriesBig("big"); return; }
+    drawCurve(); const s0=connected()[0], p0=disp[S.indexOf(s0)], sz=Math.round(Math.min(H*0.16,W*0.12));
+    ctx.fillStyle="rgba(11,18,32,.72)"; rr(W-sz*3.1-20,40,sz*3.1,sz*(series.running?2.1:1.25),14); ctx.fill();
+    txt(Math.round(p0)+" %",W-30,40+sz*0.65,sz,zoneColor(p0),"right");
+    if(series.running){ const left=Math.max(0,series.phaseDur-series.tPhase); txt((left>=10?Math.ceil(left):left.toFixed(1))+" s",W-30,40+sz*1.55,Math.round(sz*0.6),"#ffffff","right"); }
+    txt("Rép. "+Math.min(Math.max(series.k,1),totalReps())+" / "+totalReps(),W-20,24,Math.max(13,H*0.026),"#8c9bbd","right",700);
+    if(curveFrozen.on){ const t="❄ courbe figée · la séance continue"; const fs=fitTxt(t,W*0.6,Math.max(13,H*0.03),700); ctx.fillStyle="rgba(11,18,32,.8)"; rr(60,H-130,ctx.measureText(t).width+20,fs+16,10); ctx.fill(); txt(t,70,H-130+(fs+16)/2,fs,"#fde047","left",700); }
+    return; }
   const s=act[0], i=S.indexOf(s), p=disp[i];
   const cx=W*0.36, cy=H*0.5, R=Math.min(W*0.26,H*0.38);
   ctx.lineWidth=22; ctx.strokeStyle="#16213a"; ctx.beginPath(); ctx.arc(cx,cy,R,0,7); ctx.stroke();
@@ -854,7 +863,7 @@ function drawGardenS(dt,st){ st=st||series; const s=connected()[0], p=disp[S.ind
 
 function adjust(dv){ if(settings.goal==="reach"){ settings.lo=clamp(settings.lo+dv,1,150); settings.hi=clamp(settings.hi+dv,settings.lo+2,160); } else settings.lo=clamp(settings.lo+dv,1,150); saveSettings(); showAdj(); try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
   const r=$("#rlo"); if(r){ r.value=settings.lo; const v=$("#vlo"); if(v) v.textContent=settings.lo; } const r2=$("#rhi"); if(r2){ r2.value=settings.hi; const v2=$("#vhi"); if(v2) v2.textContent=settings.hi; } }
-function showAdj(){ const show=connected().length&&(["gauge","curve","series"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
+function showAdj(){ const show=connected().length&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
 $("#adjM").onclick=()=>adjust(-5); $("#adjP").onclick=()=>adjust(5);
 cv.addEventListener("pointerdown",e=>{ if(!connected().length||!lastGeo||!["gauge","curve"].includes(mode)) return; const r=cv.getBoundingClientRect(), y=e.clientY-r.top, g=lastGeo; if(y<g.top-10||y>g.bot+10) return;
   const pc=Math.round(((g.bot-y)/(g.bot-g.top)*g.maxP)/5)*5; if(settings.goal==="reach"){ const w=settings.hi-settings.lo; settings.lo=clamp(pc-Math.round(w/2),1,150); settings.hi=settings.lo+w; } else settings.lo=clamp(pc,1,150); adjust(0); });
@@ -1055,7 +1064,7 @@ function frame(){
   const now=perf(); const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
   updateLive(dt); seriesTick(dt); timedTick(dt); updateFocus(); curMax=autoMax();
   ctx.clearRect(0,0,W,H); ctx.lineWidth=1; ctx.setLineDash([]); ctx.shadowBlur=0; ctx.globalAlpha=1;
-  if(mode==="gauge") drawGauge(dt); else if(mode==="curve") drawCurve(); else if(mode==="rocket") drawRocket(dt); else if(mode==="series") drawSeries(dt); else if(mode==="games") drawGame(dt); else if(mode==="ami") drawAmi(dt);
+  if(mode==="gauge"||mode==="calib") drawGauge(dt); else if(mode==="curve") drawCurve(); else if(mode==="rocket") drawRocket(dt); else if(mode==="series") drawSeries(dt); else if(mode==="games") drawGame(dt); else if(mode==="ami") drawAmi(dt);
   if(mode!=="bilan") drawParticles(dt);
   if(now-(frame.lastAside||0)>250){ frame.lastAside=now; updateAsideLive(); showAdj(); }
   requestAnimationFrame(frame);
@@ -1080,7 +1089,14 @@ function soundControls(){
 }
 function renderAside(){
   const a=$("#aside"); let h="";
-  if(mode==="gauge"||mode==="curve"){
+  if(mode==="calib"){
+    h+=`<h3>Calibration</h3>`;
+    h+=connected().length? connected().map(x=>`<div class="card"><b style="color:${x.color}">${x.id==="A"?settings.labelA:settings.labelB}</b><div class="small ${x.mvc?"":"muted"}">${x.mvc?"CMV "+(x.mvc*1000).toFixed(0)+" µV · repos "+(x.rest*1000).toFixed(1)+" µV":"pas encore calibré"}</div></div>`).join("") : `<p class="small muted">Connectez le capteur (en haut à droite) ou le mode démo.</p>`;
+    h+=`<label>Essais</label><div class="seg" id="calTrSeg">${[1,3].map(v=>`<button data-t="${v}" class="${(settings.calTrials||1)===v?"on":""}">${v===1?"1 essai":"3 (meilleur gardé)"}</button>`).join("")}</div>`;
+    h+=`<button class="big primary" id="btnCalGo" style="margin-top:10px">▶ Lancer la CMV</button>`;
+    h+=`<p class="small muted">5 s de préparation, muscle relâché (le repos est mesuré), puis 5 s de contraction maximale.</p>`;
+    h+=`<button class="ghost" style="width:100%;margin-top:6px" id="btnToSeries">Aller aux séries →</button>`;
+  } else if(mode==="gauge"||mode==="curve"){
     h+=`<h3>En direct</h3><div class="card" id="liveCard"></div>`;
     h+=`<button class="big ${recorder.cur&&recorder.cur.kind==="free"?"danger":"primary"}" id="btnRec">${recorder.cur&&recorder.cur.kind==="free"?"■ Arrêter l'enregistrement":"● Enregistrer"}</button>`;
     h+=`<button class="ghost" style="width:100%;margin-top:8px" id="btnResetPk">Remettre pic et chrono à zéro</button>`;
@@ -1090,7 +1106,7 @@ function renderAside(){
     if(mode==="curve") h+=`<label>Fenêtre</label><div class="seg" id="winSeg">${[5,10,20,30].map(v=>`<button data-w="${v}" class="${curveWin===v?"on":""}">${v} s</button>`).join("")}</div>`;
     h+=targetControls()+soundControls();
   } else if(mode==="rocket"){
-    h+=`<h3>Fusée</h3><p class="small muted">Suivre le couloir = contrôle moteur fin (dosage, gradation, relâchement). Le capteur A pilote.</p>`;
+    h+=`<button class="ghost" id="btnBackGames" style="width:100%;margin-bottom:8px">← Jeux</button><h3>Fusée</h3><p class="small muted">Suivre le couloir = contrôle moteur fin (dosage, gradation, relâchement). Le capteur A pilote.</p>`;
     h+=`<button class="big ${rocket.running?"danger":"primary"}" id="btnRocket">${rocket.running?"■ Arrêter":"▶ Lancer"}</button>`;
     h+=`<label>Parcours</label><select id="selProfile">${[["plateaux","Plateaux (tenir)"],["vagues","Vagues (gradation)"],["escalier","Escalier (paliers)"],["rampe","Rampe montée / descente"]].map(([v,l])=>`<option value="${v}" ${settings.rocketProfile===v?"selected":""}>${l}</option>`).join("")}</select>`;
     h+=`<label>Largeur du couloir : ± <b id="vw">${settings.rocketWidth}</b> %</label><input type="range" id="rw" min="4" max="30" value="${settings.rocketWidth}">`;
@@ -1103,12 +1119,17 @@ function renderAside(){
     h+=`<div class="row"><div><label>Rép./série</label><input type="number" id="nReps" min="1" max="30" value="${settings.seriesReps}"></div><div><label>Séries</label><input type="number" id="nSets" min="1" max="10" value="${settings.seriesSets}"></div></div>`;
     h+=`<div class="row"><div><label>Maintien (s)</label><input type="number" id="nHold" min="1" max="300" value="${settings.seriesHold}"></div><div><label>Repos (s)</label><input type="number" id="nRest" min="1" max="600" value="${settings.seriesRest}"></div></div>`;
     if(settings.seriesSets>1) h+=`<label>Repos entre séries (s)</label><input type="number" id="nSetRest" min="5" max="900" value="${settings.seriesSetRest}">`;
-    h+=`<label>Affichage</label><div class="seg" id="viewSeg"><button data-v="big" class="${settings.seriesView==="big"?"on":""}">Chiffre + jauge</button><button data-v="simple" class="${settings.seriesView==="simple"?"on":""}">Barre simple</button><button data-v="ring" class="${settings.seriesView==="ring"?"on":""}">Anneau</button><button data-v="wall" class="${settings.seriesView==="wall"?"on":""}">🧱 Mur</button><button data-v="garden" class="${settings.seriesView==="garden"?"on":""}">🌱 Jardin</button></div>`;
+    h+=`<label>Affichage</label><div class="seg" id="viewSeg"><button data-v="big" class="${settings.seriesView==="big"?"on":""}">Chiffre + jauge</button><button data-v="curve" class="${settings.seriesView==="curve"?"on":""}">〜 Courbe</button><button data-v="ring" class="${settings.seriesView==="ring"?"on":""}">Anneau</button><button data-v="wall" class="${settings.seriesView==="wall"?"on":""}">🧱 Mur</button><button data-v="garden" class="${settings.seriesView==="garden"?"on":""}">🌱 Jardin</button></div>`;
     h+=`<div class="card"><label style="margin-top:0">CMV de contrôle pendant la série</label><select id="selCtrl">${[["0","Non"],["set","Après chaque série"],["1","Après chaque répétition"],["2","Toutes les 2 rép."],["3","Toutes les 3 rép."]].map(([v,l])=>`<option value="${v}" ${settings.ctrl===v?"selected":""}>${l}</option>`).join("")}</select>
       <div class="row"><div><label>Alerte si baisse &gt; %</label><input type="number" id="nDrop" min="5" max="50" value="${settings.ctrlDrop}"></div><div><label>Nouvelle réf. si hausse &gt; %</label><input type="number" id="nRise" min="3" max="50" value="${settings.ctrlRise}"></div></div>
       <div class="toggle"><span>CMV de fin comparée au départ</span><button class="sw ${settings.endCmv?"on":""}" data-sw="endCmv"></button></div>
       ${settings.endCmv?`<label>Pause avant la CMV de fin</label><div class="seg" id="endRestSeg">${[90,120].map(v=>`<button data-er="${v}" class="${settings.endRest===v?"on":""}">${v} s</button>`).join("")}</div><input type="number" id="nEndRest" min="10" max="600" value="${settings.endRest}" style="margin-top:6px">`:""}
       <p class="small muted">Contrôle et CMV de fin nécessitent une calibration. Sans CMV calibrée, ils sont ignorés.</p></div>`;
+    h+=`<details class="card" id="tmDetails" ${timedOpen||timed.on?"open":""} style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">⏱ Travail chronométré et enregistrement libre</summary><div class="card" id="liveCard" style="margin-top:8px"></div>
+      <button class="big ${recorder.cur&&recorder.cur.kind==="free"?"danger":""}" id="btnRec">${recorder.cur&&recorder.cur.kind==="free"?"■ Arrêter l'enregistrement":"● Enregistrement libre (sans protocole)"}</button>
+      <label>Durée chronométrée</label><div class="seg" id="tmSeg">${[10,20,30,45,60,90,120].map(v=>`<button data-t="${v}" class="${(settings.timedDur||30)===v?"on":""}">${v<60?v+" s":(v/60)+" min"}</button>`).join("")}</div>
+      <div class="row" style="margin-top:6px"><div><label>Autre (s)</label><input type="number" id="tmCustom" min="5" max="600" value="${settings.timedDur||30}"></div><div><label>Rép.</label><input type="number" id="tmReps" min="1" max="20" value="${settings.timedReps||1}"></div><div><label>Repos (s)</label><input type="number" id="tmRest" min="0" max="600" value="${settings.timedRest||30}"></div></div>
+      <button class="big ${timed.on?"danger":"primary"}" id="btnTimed" style="margin-top:8px">${timed.on?"■ Arrêter le chrono":"▶ Lancer "+fmtDur(settings.timedDur||30)+((settings.timedReps||1)>1?" × "+settings.timedReps:"")}</button></details>`;
     h+=`<p class="small muted">Une rép. est réussie si ≥ 60 % du maintien est passé ${settings.goal==="above"?"au-dessus du seuil":"dans la cible"}.</p>`;
     if(series.reps.length){ h+=`<div class="card"><table><tr><th>#</th><th>Seuil</th><th>Pic</th><th>Moy.</th><th>Cible</th></tr>${series.reps.map(r=>`<tr><td>${r.rep} ${r.ok?"★":""}</td><td>${r.seuil}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT}%</td></tr>`).join("")}</table></div>`; }
     if(series.controls.length){ h+=`<div class="card small">Contrôles : ${series.controls.map(c=>`après rép. ${c.afterRep} <b style="color:${c.delta<0?"var(--bad)":"var(--ok)"}">${c.delta>0?"+":""}${c.delta.toFixed(0)} %</b>`).join(" · ")}</div>`; }
@@ -1126,7 +1147,7 @@ function renderAside(){
     h+=`<p class="small muted">${connected().some(s=>s.mvc)?"":"⚠ Calibrez d'abord la CMV : les seuils sont en % CMV."}</p>`;
   } else if(mode==="games"){
     const G0=GAMES[game.id]||GAMES.ballon; const sc=store.get(scoreKey(),{});
-    h+=`<h3>Jeux</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${Object.entries(GAMES).map(([k,g])=>`<button class="${game.id===k?"primary":"ghost"}" data-game="${k}" style="padding:8px;min-height:54px;font-size:14px;text-align:left">${g.e} ${g.n}${g.two?' <span class="small muted">(2 capteurs)</span>':""}</button>`).join("")}</div>`;
+    h+=`<h3>Jeux</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${Object.entries(GAMES).map(([k,g])=>`<button class="${game.id===k?"primary":"ghost"}" data-game="${k}" style="padding:8px;min-height:54px;font-size:14px;text-align:left">${g.e} ${g.n}${g.two?' <span class="small muted">(2 capteurs)</span>':""}</button>`).join("")}<button class="ghost" id="btnGoRocket" style="padding:8px;min-height:54px;font-size:14px;text-align:left">🚀 Fusée <span class="small muted">(couloir)</span></button></div>`;
     h+=`<p class="small muted" style="margin-top:8px">${G0.d}</p>`;
     h+=`<button class="big ${game.running?"danger":"primary"}" id="btnGame">${game.running?"■ Arrêter":"▶ Jouer"}</button>`;
     h+=`<label>Difficulté</label><div class="seg" id="lvlSeg">${[1,2,3].map(l=>`<button data-l="${l}" class="${game.lvl===l?"on":""}">${["","Facile","Moyen","Difficile"][l]}</button>`).join("")}</div>`;
@@ -1148,8 +1169,14 @@ function bindAside(){
   document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{ const [l,h]=b.dataset.preset.split(",").map(Number); settings.goal="reach"; settings.lo=l; settings.hi=h; saveSettings(); renderAside(); });
   document.querySelectorAll("[data-sw]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sw; settings[k]=!settings[k]; saveSettings(); b.classList.toggle("on",settings[k]); audio.unlock(); });
   document.querySelectorAll("#winSeg button").forEach(b=>b.onclick=()=>{ curveWin=+b.dataset.w; renderAside(); });
-  on("btnRec","click",()=>{ if(recorder.cur&&recorder.cur.kind==="free"){ const a=recorder.end(liveSummary()); toast("Enregistrement ajouté au bilan ("+(a?.duration||0)+" s)"); } else { if(!connected().length) return toast("Aucun capteur connecté."); resetLive(); recorder.begin("free",(mode==="gauge"?"Jauge":"Courbe")+" — enregistrement libre",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); } renderAside(); });
+  on("btnRec","click",()=>{ if(recorder.cur&&recorder.cur.kind==="free"){ const a=recorder.end(liveSummary()); toast("Enregistrement ajouté au bilan ("+(a?.duration||0)+" s)"); } else { if(!connected().length) return toast("Aucun capteur connecté."); resetLive(); recorder.begin("free","Enregistrement libre",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); } renderAside(); });
   on("btnResetPk","click",resetLive);
+  on("btnBackGames","click",()=>setMode("games"));
+  { const d=$("#tmDetails"); if(d) d.ontoggle=()=>{ timedOpen=d.open; }; }
+  on("btnCalGo","click",()=>{ audio.unlock(); cal.open(); });
+  on("btnToSeries","click",()=>setMode("series"));
+  on("btnGoRocket","click",()=>setMode("rocket"));
+  document.querySelectorAll("#calTrSeg button").forEach(b=>b.onclick=()=>{ settings.calTrials=+b.dataset.t; saveSettings(); renderAside(); });
   document.querySelectorAll("#tmSeg button").forEach(b=>b.onclick=()=>{ settings.timedDur=+b.dataset.t; saveSettings(); renderAside(); });
   on("tmCustom","change",e=>{ settings.timedDur=clamp(Math.round(+e.target.value||30),5,600); saveSettings(); renderAside(); });
   on("tmReps","change",e=>{ settings.timedReps=clamp(Math.round(+e.target.value||1),1,20); saveSettings(); renderAside(); });
@@ -1190,24 +1217,27 @@ let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true;
 /* ---------- Mode focus : pendant un exercice, l'écran entier pour le patient ---------- */
 let focusOn=false, runBarKey="";
 function updateFocus(){ const f=!!(series.running||timed.on||ami.running);
-  if(f!==focusOn){ focusOn=f; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
-  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0):timed.on?"t":"a"):"";
+  if(f!==focusOn){ focusOn=f; if(!f) curveFrozen.on=false; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
+  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView:timed.on?"t":"a"):"";
   if(key!==runBarKey){ runBarKey=key; renderRunBar(); } }
 function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("div"); b.id="runBar"; $("#stage").appendChild(b); }
   if(!focusOn){ b.style.display="none"; return; } b.style.display="flex"; let h="";
+  if(series.running&&settings.seriesView==="curve") h+=`<button id="rbFreeze" style="color:#fde047;border-color:#fde047">${curveFrozen.on?"▶ Reprendre le direct":"❄ Figer la courbe"}</button>`;
   if(series.running){ h+=`<button id="rbPause">${series.paused?"▶ Reprendre":"❙❙ Pause"}</button>`; if(["rest","setrest","prep"].includes(series.phase)) h+=`<button id="rbSkip">⏭ Passer le repos</button>`; }
   h+=`<button id="rbStop" class="danger">■ Stop</button>`; b.innerHTML=h; const on=(id,ev,fn)=>{ const el=$("#"+id); if(el) el.addEventListener(ev,fn); };
   on("rbPause","click",()=>{ series.paused=!series.paused; runBarKey=""; });
   on("rbSkip","click",()=>{ series.tPhase=series.phaseDur; });
+  on("rbFreeze","click",toggleFreeze);
   on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); }); }
 /* ---------- Travail chronométré en Jauge / Courbe ---------- */
+let timedOpen=false;
 const timed={on:false,phase:"",t:0,dur:30,rep:0,reps:1,rest:30,res:[]};
 function fmtDur(v){ return v<60? v+" s" : (v%60? Math.floor(v/60)+" min "+(v%60)+" s" : (v/60)+" min"); }
 function timerEl(){ let e=$("#timerBig"); if(!e){ e=document.createElement("div"); e.id="timerBig"; e.style.cssText="position:absolute;left:16px;top:16px;z-index:5;font:900 64px/1 system-ui;color:#fff;background:rgba(15,23,42,.82);border:2px solid #2FB3A2;border-radius:18px;padding:10px 18px;pointer-events:none;text-align:center;min-width:140px;display:none"; $("#stage").appendChild(e); } return e; }
 function startTimed(){ if(!connected().length) return toast("Aucun capteur connecté.");
   if(recorder.cur&&recorder.cur.kind==="free") recorder.end(liveSummary());
   Object.assign(timed,{on:true,phase:"prep",t:3,dur:settings.timedDur||30,rep:1,reps:settings.timedReps||1,rest:settings.timedRest||30,res:[]});
-  recorder.begin("timed",(mode==="gauge"?"Jauge":"Courbe")+" — "+fmtDur(timed.dur)+(timed.reps>1?" × "+timed.reps:"")+" chronométré",{lo:settings.lo,hi:settings.hi,goal:settings.goal,dur:timed.dur,reps:timed.reps,rest:timed.rest});
+  recorder.begin("timed","Travail — "+fmtDur(timed.dur)+(timed.reps>1?" × "+timed.reps:"")+" chronométré",{lo:settings.lo,hi:settings.hi,goal:settings.goal,dur:timed.dur,reps:timed.reps,rest:timed.rest});
   timed.lastBeep=4; renderAside(); }
 function timedTick(dt){ if(!timed.on) return; const e=timerEl(); timed.t-=dt;
   if(timed.phase==="prep"||timed.phase==="rest"){ const n=Math.ceil(timed.t); if(n<=3&&n>=1&&n!==timed.lastBeep){ timed.lastBeep=n; audio.beep(660,0.12); }
@@ -1366,8 +1396,8 @@ function setMode(m){
   if(mode==="series"&&m!=="series"&&series.running) stopSeries(false);
   if(mode==="games"&&m!=="games"&&game.running) endGame(false);
   if(mode==="ami"&&m!=="ami"&&ami.running) endAmi(false);
-  if(timed.on&&m!=="gauge"&&m!=="curve") stopTimed(true);
-  mode=m; document.querySelectorAll("#nav [data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode===m));
+  if(timed.on&&m!=="series") stopTimed(true);
+  mode=m; document.querySelectorAll("#nav [data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode===(m==="rocket"?"games":m)));
   $("#bilan").classList.toggle("show",m==="bilan"); $("#cv").style.display=m==="bilan"?"none":"block";
   if(m==="bilan") renderBilan(); renderAside();
 }
