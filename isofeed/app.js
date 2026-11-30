@@ -249,9 +249,9 @@ class Abort extends Error{}
 function phase(name,dur,opts={}){RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
   $("#rSkip").style.display=RUN.skippable?"":"none";$("#rSkip").textContent=/rest/.test(name)?"⏭ Passer le repos":"⏭ Passer";
   return new Promise(res=>{RUN.resolve=res}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
-function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
+function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSkip").style.display="none";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
   return new Promise(res=>{RUN.choice=v=>{RUN.choice=null;res(v)};RUN.resolve=()=>res("abort")}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
-function hideSide(){const e=$("#rSide");e.style.display="none";e.innerHTML=""}
+function hideSide(){const e=$("#rSide");e.style.display="none";e.innerHTML="";e.classList.remove("gate")}
 function openRunner(views){RUN.sMax=0;RUN.bigPk=0;RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;FX.fall=[];FX.drops=[];RUN.adjustable=false;RUN.info="";showAdj();RUN.active=true;RUN.aborted=false;RUN.trace=[];$("#runner").classList.add("on");hideSide();$("#rMsg").textContent="";
   $("#rView").innerHTML=`<select id="rViewSel" aria-label="Affichage">${views.map(v=>`<option value="${v[0]}" ${v[0]===RUN.view?"selected":""}>Affichage : ${v[1]}</option>`).join("")}</select>`;
   $("#rViewSel").onchange=e=>{RUN.view=e.target.value;if(["big","simple","curve","gauge","balloon","river","wall","garden"].includes(RUN.view)){S().view=RUN.view;save()}};
@@ -301,8 +301,8 @@ function drawFrame(){
   R.curMax=scaleMax();while(R.trace.length&&R.trace[0][0]<t-12)R.trace.shift();
   CX.clearRect(0,0,CW,CH);
   const v=R.forceView||R.view;
-  {const bv=v==="big"||v==="simple";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
-  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
+  {const bv=v==="big"||v==="simple"||v==="zero";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
+  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="zero")drawZero(f);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
   drawConfetti();
   // son hors zone
   if(R.phase==="work"&&R.target&&S().zoneSnd&&R.elapsed()>1.2&&R.pattern!=="explosif"){const inz=inZ(p,R.target(R.elapsed()));if(!inz&&FX.lastZone)beep(300,0.08,0.12);FX.lastZone=inz}
@@ -354,20 +354,34 @@ function bigNumber(p,f,ref,ct,x,y,size){const ok=ct==null?null:inZ(p,ct);CX.text
   CX.font=`800 ${size}px system-ui`;const txt=ref?Math.round(p)+"":fmtF(f);CX.fillText(txt,x,y);const w=CX.measureText(txt).width;CX.font=`700 ${Math.round(size*0.36)}px system-ui`;CX.textAlign="left";CX.fillText(ref?" %":" "+uF(),x+w/2,y+size*0.12);CX.textAlign="center";return ok}
 function bigSub(p,f,ref,ct,x,y,size){const R=RUN;const parts=[];if(ct!=null)parts.push((RUN.fbMode==="zone"?"cible ":"seuil ")+Math.round(ct)+" %");if(ref)parts.push(fmtF(f)+" "+uF());
   CX.fillStyle="#94A3B8";CX.font=`${size}px system-ui`;CX.textAlign="center";CX.fillText(parts.join(" · "),x,y);
-  if(R.dur&&R.phase==="work"){const rem=Math.max(0,R.remaining());CX.fillStyle="#e8eef4";CX.font=`800 ${Math.round(size*2.4)}px system-ui`;CX.fillText(rem>=10?String(Math.ceil(rem)):rem.toFixed(1),x,y+size*2.3);CX.fillStyle="#94A3B8";CX.font=`${Math.round(size*0.8)}px system-ui`;CX.fillText("s restantes",x,y+size*3.9)}}
+}
+/* Bandeau travail lisible à 3 m : fond teinté selon seuil, RÉP x/y à gauche, temps restant à droite, barre de temps qui se vide */
+function workBand(R,ok){if(R.phase!=="work")return 0;
+  if(ok!=null){CX.fillStyle=ok?"rgba(61,220,132,.15)":"rgba(255,90,95,.15)";CX.fillRect(0,0,CW,CH)}
+  const h=Math.round(clamp(CH*0.12,46,120)),rem=Math.max(0,R.remaining()),m=Math.round(CW*0.03);
+  CX.textBaseline="middle";CX.fillStyle="#e8eef4";
+  const rep=R.repN?"RÉP "+R.repK+" / "+R.repN+(R.setN>1?" · S"+R.setK:""):"";
+  CX.textAlign="left";fitText(rep,CW*0.5,Math.round(h*0.62),800);CX.fillText(rep,m,h*0.55);
+  const t=rem>=10?String(Math.ceil(rem)):rem.toFixed(1);CX.textAlign="right";CX.font=`800 ${Math.round(h*0.9)}px system-ui`;const tw=CX.measureText(t).width;CX.fillText(t,CW-m-Math.round(h*0.32),h*0.55);
+  CX.font=`700 ${Math.round(h*0.32)}px system-ui`;CX.fillStyle="#94A3B8";CX.fillText("s",CW-m,h*0.68);
+  const by=h+2,bh=Math.round(clamp(CH*0.028,10,26)),fr=R.dur?rem/R.dur:0;CX.fillStyle="#1F2B40";CX.fillRect(m,by,CW-2*m,bh);
+  CX.fillStyle=ok==null?"#2FB3A2":ok?OKC:BADC;CX.fillRect(m,by,(CW-2*m)*fr,bh);CX.textAlign="center";
+  return by+bh+8}
 function drawBig(p,f,ref){const R=RUN,ct=curTarget();
   if(R.phase!=="work"&&R.phase!=="game"&&!(R.phase==="cd")){bigRest(R);return}
   if(R.phase==="work"&&p>(R.bigPk||0))R.bigPk=p;
-  const maxP=Math.max(110,(R.curMax||110)),gw=Math.max(36,Math.round(CW*0.05)),gx=Math.round(CW*0.05),top=Math.round(CH*0.08),bot=Math.round(CH*0.92);
+  const okB=ct==null?null:inZ(p,ct),off=workBand(R,okB),H2=CH-off;
+  const maxP=Math.max(110,(R.curMax||110)),gw=Math.max(36,Math.round(CW*0.05)),gx=Math.round(CW*0.05),top=Math.round(off+H2*0.06),bot=Math.round(CH*0.95);
   CX.fillStyle="#1F2B40";CX.fillRect(gx,top,gw,bot-top);
   const ok=ct==null?null:inZ(p,ct);const y=yOf(p,top,bot,maxP);CX.fillStyle=ok==null?"#2FB3A2":ok?OKC:BADC;CX.fillRect(gx,y,gw,bot-y);
   if(ct!=null){const yt=yOf(ct,top,bot,maxP);CX.fillStyle="#fff";CX.fillRect(gx-6,yt-2,gw+12,4);CX.fillStyle="#94A3B8";CX.font=`${Math.round(CH*0.035)}px system-ui`;CX.textAlign="left";CX.textBaseline="middle";CX.fillText("seuil",gx+gw+10,yt)}
   if(R.bigPk){const yp=yOf(R.bigPk,top,bot,maxP);CX.strokeStyle="#94A3B8";CX.setLineDash([6,5]);CX.lineWidth=2;CX.beginPath();CX.moveTo(gx-4,yp);CX.lineTo(gx+gw+4,yp);CX.stroke();CX.setLineDash([]);CX.fillStyle="#94A3B8";CX.textAlign="left";CX.fillText("pic",gx+gw+10,yp)}
-  const cx=gx+gw+(CW-gx-gw)/2,size=Math.round(Math.min(CH*0.4,CW*0.24));
-  bigNumber(p,f,ref,ct,cx,CH*0.36,size);bigSub(p,f,ref,ct,cx,CH*0.62,Math.round(Math.max(14,CH*0.045)))}
+  const cx=gx+gw+(CW-gx-gw)/2,size=Math.round(Math.min(H2*0.5,CW*0.24));
+  bigNumber(p,f,ref,ct,cx,off+H2*0.42,size);bigSub(p,f,ref,ct,cx,off+H2*0.82,Math.round(Math.max(14,CH*0.045)))}
 function drawSimple(p,f,ref){const R=RUN,ct=curTarget();
   if(R.phase!=="work"&&R.phase!=="game"&&!(R.phase==="cd")){bigRest(R);return}
-  const maxP=Math.max(110,(R.curMax||110)),x0=Math.round(CW*0.05),x1=Math.round(CW*0.95),h=Math.round(CH*0.42),y0=Math.round(CH*0.16);
+  const okS=ct==null?null:inZ(p,ct),off=workBand(R,okS),H2=CH-off;
+  const maxP=Math.max(110,(R.curMax||110)),x0=Math.round(CW*0.05),x1=Math.round(CW*0.95),h=Math.round(H2*0.5),y0=Math.round(off+H2*0.12);
   CX.fillStyle="#1F2B40";CX.fillRect(x0,y0,x1-x0,h);const ok=ct==null?null:inZ(p,ct);const w=(x1-x0)*clamp(p,0,maxP)/maxP;
   CX.fillStyle=ok==null?"#2FB3A2":ok?OKC:BADC;CX.fillRect(x0,y0,w,h);
   if(ct!=null){const xt=x0+(x1-x0)*clamp(ct,0,maxP)/maxP;CX.fillStyle="#fff";CX.fillRect(xt-3,y0-12,6,h+24)}
@@ -527,13 +541,13 @@ async function startSession(){
   openRunner([["big","🔢 Chiffre + jauge"],["simple","▬ Barre simple"],["curve","📈 Courbe"],["gauge","▮ Jauge"],["balloon","🎈 Ballon"],["river","🛶 Rivière"],["wall","🧱 Mur"],["garden","🌱 Jardin"]]);
   try{
     if($("#sEva").checked)sess.eva.pre=await askEva("Douleur AVANT l'exercice");
-    if($("#sPre").checked){sess.pre=await runCMV("CMV pré",last?last.peak:0,last?"Dernière":"");persistSess(sess)}
+    if($("#sPre").checked){sess.pre=await runCMV("CMV de départ",last?last.peak:0,last?"Dernière":"",{gate:true});persistSess(sess)}
     let ref=sess.pre?.best?.peak||last?.peak;
-    if(!ref){const v=await waitChoice(`<b>Pas de CMV de référence.</b><br>Il faut une CMV pour calculer l'intensité.<br><br><button class="pri" onclick="RUN.choice('cmv')">Faire la CMV maintenant</button>`);sess.pre=await runCMV("CMV pré",0,"");ref=sess.pre.best.peak}
+    if(!ref){const v=await waitChoice(`<b>Pas de CMV de référence.</b><br>Il faut une CMV pour calculer l'intensité.<br><br><button class="pri" onclick="RUN.choice('cmv')">Faire la CMV maintenant</button>`);sess.pre=await runCMV("CMV de départ",0,"",{gate:true});ref=sess.pre.best.peak}
     if(!sess.pre)sess.refFromLast=true;
     sess.ref=ref;RUN.ref=ref;
     await runExercise(p,ref,sess);
-    if($("#sPost").checked){RUN.demoFatigue=0.88;sess.post=await runCMV("CMV de fin",sess.pre?.best?.peak||ref,sess.pre?"Pré":"Réf.");persistSess(sess)}
+    if($("#sPost").checked){RUN.demoFatigue=0.88;sess.post=await runCMV("CMV de fin",sess.pre?.best?.peak||ref,sess.pre?"Départ":"Réf.",{gate:true,single:true});persistSess(sess)}
     if($("#sEva").checked)sess.eva.post=await askEva("Douleur APRÈS l'exercice");
     sess.complete=true;
   }catch(e){if(!(e instanceof Abort)){console.error(e);log("Erreur",e.message)}}
@@ -544,11 +558,12 @@ async function startSession(){
 async function askEva(title){RUN.forceView="gauge";RUN.label=title;RUN.phase="choice";$("#rTimer").textContent="";
   const v=await waitChoice(`<b>${title}</b> (0 = aucune, 10 = maximale)<div class="seg" style="margin-top:10px">${[...Array(11).keys()].map(i=>`<button onclick="RUN.choice(${i})" style="min-width:42px">${i}</button>`).join("")}</div><button class="ghost sm" style="margin-top:8px" onclick="RUN.choice(null)">Passer</button>`);
   hideSide();RUN.forceView=null;return v}
-async function runCMV(label,prevPeak,prevLbl){
-  const st=S();RUN.forceView="cmv";RUN.target=null;RUN.cmvPrev=prevPeak||0;RUN.cmvPrevLbl=prevLbl+" :";RUN.cmvRecord=0;
-  const trials=[];let n=st.trials;
+async function runCMV(label,prevPeak,prevLbl,opt){
+  opt=opt||{};const st=S();RUN.forceView="cmv";RUN.target=null;RUN.cmvPrev=prevPeak||0;RUN.cmvPrevLbl=prevLbl+" :";RUN.cmvRecord=0;
+  const trials=[];let n=opt.single?1:st.trials;
   for(let i=0;i<n;i++){
     hideSide();
+    if(opt.gate)await zeroGate(label+(n>1||i>0?` · essai ${i+1}`:""),prevPeak);
     await phase("cd",3,{label:`${label} · essai ${i+1}/${n}`,info:"Relâchez… préparez-vous"});
     if(st.autoTare)tare(true);
     say("Tirez !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=false;RUN.pullPeak=0;
@@ -561,14 +576,22 @@ async function runCMV(label,prevPeak,prevLbl){
     $("#rSide").innerHTML=cmvTable(trials,cv);$("#rSide").style.display="block";
     if(i===n-1){
       const extra=cv>10?`<p style="color:var(--warn)">⚠ Écart entre essais ${cv.toFixed(0)} % (&gt;10 %) : un essai de plus est conseillé.</p>`:"";
-      const ch=await waitChoice(cmvTable(trials,cv)+extra+`<div class="row" style="margin-top:8px"><button onclick="RUN.choice('more')">+ Essai (meilleur gardé)</button><button class="ok" onclick="RUN.choice('ok')">Valider ✓</button></div>`);
-      if(ch==="more"){n++;await phase("rest",st.trialRest,{skippable:true,label:"Repos",info:"Essai supplémentaire ensuite"});continue}
+      const ch=await waitChoice(cmvTable(trials,cv)+extra+`<div class="row" style="margin-top:8px"><button onclick="RUN.choice('more')">${opt.single?"↻ Refaire (meilleure gardée)":"+ Essai (meilleur gardé)"}</button><button class="ok" onclick="RUN.choice('ok')">Valider ✓</button></div>`);
+      if(ch==="more"){n++;if(!opt.single)await phase("rest",st.trialRest,{skippable:true,label:"Repos",info:"Essai supplémentaire ensuite"});continue}
     } else await phase("rest",st.trialRest,{skippable:true,label:`Repos avant essai ${i+2}`,info:`Meilleur : ${fmtF(RUN.cmvRecord)} ${uF()}`});
   }
   hideSide();RUN.forceView=null;
   const best=trials.reduce((a,b)=>b.peak>a.peak?b:a);
   return{trials,best,cv:trials.length>1?sd(trials.map(x=>x.peak))/mean(trials.map(x=>x.peak))*100:0};
 }
+/* Écran de validation avant une CMV : force en direct en très gros, Tare, puis « Lancer la mesure » */
+function zeroThr(prev){return Math.max(1,0.02*(prev||RUN.ref||0))}
+async function zeroGate(label,prev){showMsg("",0);RUN.forceView="zero";RUN.zeroLbl=label;RUN.zeroThr=zeroThr(prev);RUN.label=label;RUN.info="";
+  const pr=waitChoice(`<b>${label}</b><br><span class="small">Patient relâché, même position qu'au départ. La force doit être à zéro.</span><div class="row" style="margin-top:10px"><button class="sm" onclick="tare(true)">Tare (remettre à 0)</button><button class="ok" style="font-size:18px;padding:12px 18px" onclick="RUN.choice('go')">▶ Lancer la mesure</button></div>`);
+  $("#rSide").classList.add("gate");await pr;hideSide();RUN.forceView="cmv"}
+function drawZero(f){const ok=Math.abs(f)<(RUN.zeroThr||1);CX.textAlign="center";CX.textBaseline="middle";
+    const t=fmtF(f)+" "+uF();CX.fillStyle=ok?OKC:"#ffb020";fitText(t,CW*0.9,Math.round(Math.min(CH*0.38,CW*0.22)),800);CX.fillText(t,CW/2,CH*0.34);
+  const m=ok?"✓ À zéro : vous pouvez lancer":"Pas à zéro : relâchez ou faites la tare";CX.fillStyle=ok?OKC:"#ffb020";fitText(m,CW*0.9,Math.round(CH*0.05),700);CX.fillText(m,CW/2,CH*0.58)}
 function cmvTable(trials,cv){const bi=trials.reduce((bi,t,i)=>t.peak>trials[bi].peak?i:bi,0);
   return `<table><tr><th>Essai</th><th>Pic (${uF()})</th><th>RFD 0-200</th></tr>${trials.map((t,i)=>`<tr style="${i===bi?"color:var(--ok);font-weight:700":""}"><td>${i+1}${i===bi?" ★":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td></tr>`).join("")}</table>${trials.length>1?`<div class="small muted">CV ${cv.toFixed(1)} %</div>`:""}`}
 async function runExercise(p,ref,sess){
@@ -584,7 +607,7 @@ async function runExercise(p,ref,sess){
   if(p.prep>0)await phase("prep",p.prep,{skippable:true,label:"Préparation",info:()=>p.name+" · "+exInfo()});
   outer: for(let s=0;s<p.sets;s++){for(let r=0;r<p.reps;r++){k++;
     say(p.pattern==="explosif"?"Explosez !":"Tirez");beep(1046,0.2);
-    RUN.intLog=[[0,RUN.intensity]];
+    RUN.intLog=[[0,RUN.intensity]];RUN.repK=k;RUN.repN=total;RUN.setK=s+1;RUN.setN=p.sets;
     const rec=recStart();
     await phase("work",p.work,{label:`Travail ${k}/${total}`,info:()=>(p.sets>1?`Série ${s+1}/${p.sets} · `:"")+exInfo()});
     recStop(rec);beep(523,0.25);
