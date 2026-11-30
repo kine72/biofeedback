@@ -9,7 +9,9 @@
     var s=document.createElement("style");
     s.textContent="#bfUpd{flex:0 0 auto;align-self:center;height:auto;min-height:0;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;border-radius:9px;padding:4px 9px;font-size:16px;line-height:1.2;cursor:pointer;opacity:.75}"+
       "#bfUpd.new{background:#16a34a;border-color:#16a34a;color:#fff;opacity:1;font-size:13px;font-weight:600}"+
-      "#bfUpd.busy{opacity:.5;pointer-events:none}";
+      "#bfUpd.busy{opacity:.5;pointer-events:none}"+
+      "#bfQuitBtn{flex:0 0 auto;align-self:center;height:auto;min-height:0;border:1px solid rgba(244,63,94,.6);background:transparent;color:#fda4af;border-radius:9px;padding:4px 9px;font-size:16px;line-height:1.2;cursor:pointer}"+
+      "#bfBye{position:fixed;inset:0;z-index:2147483646;background:#0F172A;color:#e8eef4;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:18px/1.5 system-ui,sans-serif}#bfBye button{margin-top:18px;padding:12px 20px;border-radius:12px;border:1px solid #2C3A52;background:#1F2B40;color:inherit;font:inherit}";
     document.head.appendChild(s);
   }
   function place(){
@@ -21,6 +23,8 @@
     var logo=h.querySelector(".bpLogo");
     if(logo&&logo.nextSibling)h.insertBefore(btn,logo.nextSibling);else h.appendChild(btn);
     btn.onclick=run;
+    var q=document.createElement("button");q.id="bfQuitBtn";q.type="button";q.textContent="⏻";q.title="Quitter l'appli proprement";
+    h.insertBefore(q,btn.nextSibling);q.onclick=quit;
     check();
   }
   function flagNew(){if(btn){btn.className="new";btn.textContent="⟳ Nouvelle version";}}
@@ -50,6 +54,18 @@
     }).then(reload).catch(function(){
       btn.className="";btn.textContent="⟳";
       alert("Pas de connexion : impossible de télécharger la nouvelle version. L'appli continue avec la version actuelle.");
+    });
+  }
+  /* Quitter : chaque appli peut définir window.bfQuit (arrêter l'exercice, libérer le capteur) */
+  function wait(p,ms){return Promise.race([Promise.resolve(p).catch(function(){}),new Promise(function(r){setTimeout(r,ms)})])}
+  function quit(){
+    if(!confirm(typeof window.bfQuit==="function"?"Quitter l'appli ?\nL'exercice en cours est arrêté (ce qui est déjà mesuré est gardé), le capteur est libéré pour l'autre tablette et tout est enregistré.":"Quitter l'appli ?"))return;
+    var bye=document.createElement("div");bye.id="bfBye";bye.innerHTML="<div>Fermeture…</div>";document.body.appendChild(bye);
+    var hook=typeof window.bfQuit==="function";
+    wait(hook?window.bfQuit():null,4000).then(function(){return wait(window.BFStore&&window.BFStore.flush?window.BFStore.flush():null,4000)}).then(function(){
+      try{window.close()}catch(e){}
+      setTimeout(function(){bye.innerHTML="<div><div style='font-size:46px'>✓</div><b>"+(hook?"Capteur libéré, données enregistrées.":"Réglages enregistrés.")+"</b><br>Vous pouvez fermer l'appli : bouton carré d'Android, puis glisser l'appli vers le haut.<br><button id='bfBack'>Revenir à l'appli</button></div>";
+        document.getElementById("bfBack").onclick=function(){location.reload()}},400);
     });
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",place);else place();

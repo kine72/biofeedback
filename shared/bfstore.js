@@ -51,7 +51,9 @@
     removeItem: k => { mem.delete(k); dirtyIdb.add(k); scheduleIdb(); scheduleFs(); },
     key: i => [...mem.keys()][i] ?? null,
     get length() { return mem.size; },
-    clear: () => { [...mem.keys()].forEach(k => BFStore.removeItem(k)); }
+    clear: () => { [...mem.keys()].forEach(k => BFStore.removeItem(k)); },
+    /* écriture immédiate (bouton Quitter) */
+    flush: async () => { clearTimeout(idbTimer); await flushIdb(); if (st.perm === "granted") { clearTimeout(fsTimer); await flushFs(); } }
   };
 
   /* ---------- dossier ---------- */
