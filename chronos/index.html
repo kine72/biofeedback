@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<title>Chronos — BP PHYSIO</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/brand.css?v=10">
+<script src="../shared/diag.js?v=10"></script>
+<style>
+:root{--bg:#0F172A;--bg2:#162033;--bg3:#1F2B40;--line:#2C3A52;--tx:#e8eef4;--mu:#94A3B8;--ac:#2FB3A2;--ok:#22c55e;--rest:#38bdf8;--warn:#f59e0b;--bad:#f43f5e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;min-height:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--bg3);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:48px}
+button:active{transform:scale(.97)}
+button.on,button.pri{background:var(--ac);border-color:var(--ac);color:#04201c;font-weight:700}
+button.bad{background:#3a1420;border-color:var(--bad);color:#fecdd3}
+input[type=number],input[type=text]{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;width:100%}
+label{display:block;font-size:13px;color:var(--mu);margin:8px 0 4px}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+header .sp{flex:1}
+nav{display:flex;gap:6px;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+nav button{flex:1;font-size:16px}
+main{flex:1;padding:12px;max-width:1100px;width:100%;margin:0 auto}
+.view{display:none}.view.on{display:block}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:90px}
+.big{font-size:min(30vw,190px);font-weight:800;line-height:1;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-2px}
+.mu{color:var(--mu)}.small{font-size:13px}
+.bar{height:12px;background:var(--bg3);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac);width:0}
+.phase{border-radius:16px;padding:14px;text-align:center;transition:background .2s}
+.phase.work{background:#14361f}.phase.rest{background:#102a3d}.phase.prep{background:#2b2a14}.phase.idle{background:var(--bg3)}
+.ptitle{font-size:clamp(18px,4vw,30px);font-weight:800;letter-spacing:.5px}
+.timeline{display:flex;gap:3px;margin-top:10px}.timeline div{height:12px;border-radius:3px;background:var(--bg3)}
+.ctrl{display:flex;gap:8px;margin-top:12px}.ctrl button{flex:1;font-size:18px;font-weight:700;min-height:58px}
+.tempo{display:flex;gap:16px;align-items:stretch}
+#track{width:clamp(90px,16vw,150px);background:var(--bg3);border-radius:80px;position:relative;min-height:min(62vh,520px);flex:none}
+#ball{position:absolute;left:50%;width:78%;aspect-ratio:1;border-radius:50%;background:var(--warn);transform:translate(-50%,-50%);top:15%}
+#track .lbl{position:absolute;left:0;right:0;text-align:center;font-size:12px;color:var(--mu)}
+.preset{font-size:15px}
+.flash{animation:fl .6s 2}@keyframes fl{50%{background:#2FB3A2}}
+details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
+@media (max-width:640px){.tempo{gap:10px}#track{min-height:52vh}}
+</style>
+</head>
+<body>
+<header><span class="bpLogo"><img src="../shared/logo.png" alt=""><span>CHRONOS</span></span><span class="sp"></span>
+  <button id="bVoice" title="Voix">🔊 Voix</button></header>
+<nav id="nav"><button data-v="vTimer" class="on">⏱ Minuteur</button><button data-v="vInt">🔁 Intervalles</button><button data-v="vTempo">⚖ Tempo</button></nav>
+<main>
+<!-- MINUTEUR -->
+<section class="view on" id="vTimer">
+  <div class="card" id="tCard">
+    <div class="big" id="tBig">0:00</div>
+    <div class="bar" style="margin-top:12px"><i id="tBar"></i></div>
+    <div class="grid" style="margin-top:14px" id="tPresets"></div>
+    <div class="row" style="margin-top:10px;align-items:flex-end"><div><label>Autre durée (s)</label><input type="number" id="tCustom" min="5" max="3600" value="60"></div><button id="tGo" style="flex:0 0 auto">▶ Lancer</button></div>
+    <div class="ctrl"><button id="tPlus">+15 s</button><button id="tPause">❙❙ Pause</button><button id="tReset">↺</button></div>
+    <p class="small mu" style="text-align:center">Toucher un préréglage le lance aussitôt · bips à 3-2-1 · voix « Série ! » à la fin</p>
+  </div>
+</section>
+<!-- INTERVALLES -->
+<section class="view" id="vInt">
+  <div class="card">
+    <div class="row" id="iPresets"></div>
+    <div class="phase idle" id="iPhase" style="margin-top:12px"><div class="ptitle" id="iTitle">Prêt</div><div class="big" id="iBig">0:45</div><div class="mu" id="iNext"></div></div>
+    <div class="timeline" id="iTimeline"></div>
+    <div class="ctrl"><button class="pri" id="iStart">▶ Démarrer</button><button id="iPause" style="display:none">❙❙ Pause</button><button id="iSkip" style="display:none">⏭ Passer</button><button class="bad" id="iStop" style="display:none">■ Stop</button></div>
+    <details id="iDet"><summary>Réglages</summary>
+      <div class="row"><div><label>Travail (s)</label><input type="number" id="iWork" min="1" max="3600"></div><div><label>Repos (s)</label><input type="number" id="iRest" min="0" max="3600"></div><div><label>Répétitions</label><input type="number" id="iReps" min="1" max="99"></div></div>
+      <div class="row"><div><label>Séries</label><input type="number" id="iSets" min="1" max="20"></div><div><label>Repos entre séries (s)</label><input type="number" id="iSetRest" min="0" max="3600"></div><div><label>Préparation (s)</label><input type="number" id="iPrep" min="0" max="60"></div></div>
+      <div class="row" style="margin-top:10px"><button id="iSave">💾 Enregistrer comme préréglage</button><button id="iDel">🗑 Supprimer un préréglage perso</button></div>
+    </details>
+  </div>
+</section>
+<!-- TEMPO -->
+<section class="view" id="vTempo">
+  <div class="card">
+    <div class="row" id="mPresets"></div>
+    <div class="tempo" style="margin-top:12px">
+      <div id="track"><span class="lbl" style="top:8px" id="lTop">haut</span><span class="lbl" style="bottom:8px" id="lBot">bas</span><div id="ball"></div></div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+        <div class="ptitle" id="mTitle" style="color:var(--warn)">Prêt</div>
+        <div style="font-size:clamp(48px,12vw,110px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums" id="mBig"></div>
+        <div class="mu" id="mInfo"></div>
+        <div id="mSet">
+        <div class="row"><div><label>Lent (s)</label><input type="number" id="mEcc" min="0" max="20" step="0.5"></div><div><label>Pause bas (s)</label><input type="number" id="mPl" min="0" max="20" step="0.5"></div></div>
+        <div class="row"><div><label>Rapide (s)</label><input type="number" id="mCon" min="0" max="20" step="0.5"></div><div><label>Pause haut (s)</label><input type="number" id="mPh" min="0" max="20" step="0.5"></div></div>
+        <div class="row"><div><label>Répétitions</label><input type="number" id="mReps" min="1" max="50"></div><div><label>Séries</label><input type="number" id="mSets" min="1" max="20"></div><div><label>Repos entre séries (s)</label><input type="number" id="mRest" min="0" max="600"></div></div>
+        <div class="row"><button id="mInv">⇅ Phase lente : vers le bas</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="ctrl"><button class="pri" id="mStart">▶ Démarrer</button><button id="mPause" style="display:none">❙❙ Pause</button><button class="bad" id="mStop" style="display:none">■ Stop</button></div>
+    <p class="small mu">Tempo noté lent-pause bas-rapide-pause haut (ex. 3-1-1-0). Inversez le sens si la phase lente se fait vers le haut (tirage, Nordic…).</p>
+  </div>
+</section>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const LS={get(k,d){try{const v=localStorage.getItem("chronos."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("chronos."+k,JSON.stringify(v))}catch(e){}}};
+const fmt=s=>{s=Math.max(0,s);const m=Math.floor(s/60),r=Math.ceil(s-m*60);return r===60?(m+1)+":00":m+":"+String(r).padStart(2,"0")};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+/* ---- son et voix ---- */
+let AC=null;function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
+function beep(f=880,d=0.12,v=0.25){const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();o.type="triangle";o.frequency.value=f;const t=c.currentTime;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(v,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+d);o.connect(g).connect(c.destination);o.start(t);o.stop(t+d+0.05)}
+function endTone(){[880,1175,1568].forEach((f,i)=>setTimeout(()=>beep(f,0.25,0.3),i*140))}
+let voiceOn=LS.get("voice",true);
+function say(t){if(!voiceOn||!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function renderVoice(){$("#bVoice").textContent=voiceOn?"🔊 Voix":"🔇 Voix";$("#bVoice").classList.toggle("on",voiceOn)}
+$("#bVoice").onclick=()=>{voiceOn=!voiceOn;LS.set("voice",voiceOn);renderVoice();ac()};renderVoice();
+/* ---- écran allumé ---- */
+let WL=null;async function wake(on){try{if(on&&navigator.wakeLock&&!WL){WL=await navigator.wakeLock.request("screen");WL.addEventListener("release",()=>WL=null)}else if(!on&&WL){WL.release();WL=null}}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(T.run||I.run||M.run))wake(true)});
+const now=()=>performance.now()/1000;
+/* ---- onglets ---- */
+$$("#nav button").forEach(b=>b.onclick=()=>{$$("#nav button").forEach(x=>x.classList.toggle("on",x===b));$$(".view").forEach(v=>v.classList.toggle("on",v.id===b.dataset.v));LS.set("tab",b.dataset.v)});
+{const t=LS.get("tab","vTimer");const b=$(`#nav [data-v="${t}"]`);if(b)b.click()}
+
+/* ================= MINUTEUR ================= */
+const T={run:false,paused:false,dur:0,end:0,left:0,last:null};
+const TPRE=[15,90,120,180];
+$("#tPresets").innerHTML=TPRE.map(v=>`<button class="preset" data-t="${v}">${v<60?v+" s":v%60?Math.floor(v/60)+" min "+v%60:v/60+" min"}${v>=60?" ("+v+" s)":""}</button>`).join("");
+$$("#tPresets button").forEach(b=>b.onclick=()=>tStart(+b.dataset.t));
+$("#tGo").onclick=()=>tStart(clamp(+$("#tCustom").value||60,5,3600));
+function tStart(d){ac();T.run=true;T.paused=false;T.dur=d;T.end=now()+d;T.last=null;$("#tCard").classList.remove("flash");$$("#tPresets button").forEach(b=>b.classList.toggle("on",+b.dataset.t===d));$("#tPause").textContent="❙❙ Pause";wake(true);beep(660,0.08)}
+$("#tPlus").onclick=()=>{if(!T.run){tStart(15);return}if(T.paused){T.left+=15}else T.end+=15;T.dur+=15};
+$("#tPause").onclick=()=>{if(!T.run)return;if(!T.paused){T.paused=true;T.left=T.end-now();$("#tPause").textContent="▶ Reprendre"}else{T.paused=false;T.end=now()+T.left;$("#tPause").textContent="❙❙ Pause"}};
+$("#tReset").onclick=()=>{T.run=false;T.paused=false;$("#tBig").textContent="0:00";$("#tBar").style.width="0";$$("#tPresets button").forEach(b=>b.classList.remove("on"));wake(false)};
+function tTick(){if(!T.run)return;const left=T.paused?T.left:T.end-now();$("#tBig").textContent=fmt(left);$("#tBar").style.width=(100*(1-left/T.dur)).toFixed(1)+"%";
+  const sec=Math.ceil(left);if(!T.paused&&sec!==T.last){T.last=sec;if(sec<=3&&sec>=1)beep(660,0.1)}
+  if(!T.paused&&left<=0){T.run=false;$("#tBig").textContent="0:00";$("#tBar").style.width="100%";endTone();say("Série !");$("#tCard").classList.add("flash");wake(false)}}
+
+/* ================= INTERVALLES ================= */
+const IBASE=[{n:"Rio 45 / 90 × 5",work:45,rest:90,reps:5,sets:1,setRest:120,prep:5},{n:"30 / 30 × 5",work:30,rest:30,reps:5,sets:1,setRest:120,prep:5},{n:"Tabata 20 / 10 × 8",work:20,rest:10,reps:8,sets:1,setRest:60,prep:5}];
+let iUser=LS.get("ipresets",[]);let IC=Object.assign({},IBASE[0],LS.get("icfg",{}));
+const I={run:false,paused:false,steps:[],k:0,t0:0,pauseAt:0,last:null};
+function iPresets(){const all=IBASE.concat(iUser);$("#iPresets").innerHTML=all.map((p,k)=>`<button class="preset ${p.n===IC.n?"on":""}" data-k="${k}">${p.n}${k>=IBASE.length?" ★":""}</button>`).join("");
+  $$("#iPresets button").forEach(b=>b.onclick=()=>{if(I.run)return;IC=Object.assign({},all[+b.dataset.k]);LS.set("icfg",IC);iFill();iPresets();iPlan();iIdle()})}
+function iFill(){[["iWork","work"],["iRest","rest"],["iReps","reps"],["iSets","sets"],["iSetRest","setRest"],["iPrep","prep"]].forEach(([id,k])=>{$("#"+id).value=IC[k]})}
+[["iWork","work",1],["iRest","rest",0],["iReps","reps",1],["iSets","sets",1],["iSetRest","setRest",0],["iPrep","prep",0]].forEach(([id,k,mn])=>{$("#"+id).onchange=e=>{IC[k]=Math.max(mn,Math.round(+e.target.value||0));IC.n=`${IC.work} / ${IC.rest} × ${IC.reps}${IC.sets>1?" × "+IC.sets+" séries":""}`;LS.set("icfg",IC);iPresets();iPlan();iIdle()}});
+$("#iSave").onclick=()=>{const n=prompt("Nom du préréglage :",`${IC.work} / ${IC.rest} × ${IC.reps}${IC.sets>1?" × "+IC.sets:""}`);if(!n)return;IC.n=n;iUser=iUser.filter(p=>p.n!==n).concat([Object.assign({},IC)]);LS.set("ipresets",iUser);LS.set("icfg",IC);iPresets()};
+$("#iDel").onclick=()=>{if(!iUser.length){alert("Aucun préréglage perso.");return}const n=prompt("Nom du préréglage à supprimer :\n"+iUser.map(p=>"• "+p.n).join("\n"));if(!n)return;iUser=iUser.filter(p=>p.n!==n);LS.set("ipresets",iUser);iPresets()};
+function iPlan(){const s=[];if(IC.prep>0)s.push({ty:"prep",d:IC.prep});for(let st=1;st<=IC.sets;st++){for(let r=1;r<=IC.reps;r++){s.push({ty:"work",d:IC.work,r,st});const last=r===IC.reps;if(!last&&IC.rest>0)s.push({ty:"rest",d:IC.rest,r,st});}if(st<IC.sets&&IC.setRest>0)s.push({ty:"setrest",d:IC.setRest,st})}I.steps=s;
+  const tot=s.reduce((a,x)=>a+x.d,0);$("#iTimeline").innerHTML=s.map((x,k)=>`<div data-k="${k}" style="flex:${x.d};background:${x.ty==="work"?"#1f5130":x.ty==="prep"?"#4a4514":"#173a52"}"></div>`).join("");$("#iTimeline").title="Durée totale "+fmt(tot)}
+function iIdle(){$("#iPhase").className="phase idle";$("#iTitle").textContent="Prêt";$("#iBig").textContent=fmt(IC.work);const tot=I.steps.reduce((a,x)=>a+x.d,0);$("#iNext").textContent=`${IC.reps} rép.${IC.sets>1?" × "+IC.sets+" séries":""} · durée totale ${fmt(tot)}`}
+function iBtns(){$("#iStart").style.display=I.run?"none":"";["iPause","iSkip","iStop"].forEach(id=>$("#"+id).style.display=I.run?"":"none");$("#iPause").textContent=I.paused?"▶ Reprendre":"❙❙ Pause"}
+$("#iStart").onclick=()=>{ac();iPlan();I.run=true;I.paused=false;I.k=0;I.t0=now();I.last=null;$("#iDet").open=false;iBtns();wake(true);iAnnounce()};
+$("#iPause").onclick=()=>{if(!I.paused){I.paused=true;I.pauseAt=now()}else{I.paused=false;I.t0+=now()-I.pauseAt}iBtns()};
+$("#iSkip").onclick=()=>{iNextStep()};
+$("#iStop").onclick=()=>{I.run=false;iBtns();iIdle();$$("#iTimeline div").forEach(d=>d.style.opacity="");wake(false)};
+function iAnnounce(){const x=I.steps[I.k];if(!x)return;if(x.ty==="work"){beep(1046,0.3);say(x.r===1&&x.st===1?"C'est parti":"Travail")}else if(x.ty==="prep")say("Préparez-vous");else{beep(523,0.25);say(x.ty==="setrest"?"Repos entre séries":"Repos")}}
+function iNextStep(){I.k++;I.t0=now();I.last=null;if(I.k>=I.steps.length){I.run=false;iBtns();$("#iPhase").className="phase idle";$("#iTitle").textContent="Terminé ✓";$("#iBig").textContent="0:00";$("#iNext").textContent="";endTone();say("Terminé, bravo");wake(false);return}iAnnounce()}
+function iTick(){if(!I.run)return;const x=I.steps[I.k];const el=(I.paused?I.pauseAt:now())-I.t0;const left=x.d-el;
+  $("#iPhase").className="phase "+(x.ty==="work"?"work":x.ty==="prep"?"prep":"rest");
+  $("#iTitle").textContent=(I.paused?"PAUSE · ":"")+(x.ty==="work"?"TRAVAIL":x.ty==="prep"?"PRÉPARATION":x.ty==="setrest"?"REPOS ENTRE SÉRIES":"REPOS")+(x.r?` · rép. ${x.r} / ${IC.reps}`:"")+(IC.sets>1&&x.st?` · série ${x.st} / ${IC.sets}`:"");
+  $("#iBig").textContent=fmt(left);$("#iBig").style.color=x.ty==="work"?"#22c55e":x.ty==="prep"?"#fde047":"#7dd3fc";
+  const nx=I.steps[I.k+1];$("#iNext").textContent=nx?"ensuite : "+(nx.ty==="work"?"travail "+nx.d+" s":nx.ty==="setrest"?"repos entre séries "+nx.d+" s":"repos "+nx.d+" s"):"dernière étape";
+  $$("#iTimeline div").forEach((d,k)=>d.style.opacity=k<I.k?"1":k===I.k?"1":".35");const cur=$(`#iTimeline div[data-k="${I.k}"]`);if(cur)cur.style.background=x.ty==="work"?"#22c55e":x.ty==="prep"?"#fde047":"#38bdf8";
+  const sec=Math.ceil(left);if(!I.paused&&sec!==I.last){I.last=sec;if(sec<=3&&sec>=1)beep(660,0.1)}
+  if(!I.paused&&left<=0)iNextStep()}
+
+/* ================= TEMPO ================= */
+const MBASE=[{n:"3-1-1-0",ecc:3,pl:1,con:1,ph:0},{n:"5-0-1-0",ecc:5,pl:0,con:1,ph:0},{n:"4-2-1-1",ecc:4,pl:2,con:1,ph:1}];
+let MC=Object.assign({n:"3-1-1-0",ecc:3,pl:1,con:1,ph:0,reps:8,sets:3,rest:90,inv:false},LS.get("mcfg",{}));
+const M={run:false,paused:false,phase:"",t0:0,pauseAt:0,rep:0,set:1,last:null,pos:0};
+function mPresets(){$("#mPresets").innerHTML=MBASE.map((p,k)=>`<button class="preset ${p.n===MC.n?"on":""}" data-k="${k}">Tempo ${p.n}</button>`).join("");$$("#mPresets button").forEach(b=>b.onclick=()=>{if(M.run)return;Object.assign(MC,MBASE[+b.dataset.k]);LS.set("mcfg",MC);mFill();mPresets();mIdle()})}
+function mFill(){[["mEcc","ecc"],["mPl","pl"],["mCon","con"],["mPh","ph"],["mReps","reps"],["mSets","sets"],["mRest","rest"]].forEach(([id,k])=>$("#"+id).value=MC[k]);mInvTxt()}
+[["mEcc","ecc",0.5],["mPl","pl",0],["mCon","con",0.5],["mPh","ph",0],["mReps","reps",1],["mSets","sets",1],["mRest","rest",0]].forEach(([id,k,mn])=>{$("#"+id).onchange=e=>{MC[k]=Math.max(mn,+e.target.value||0);MC.n=`${MC.ecc}-${MC.pl}-${MC.con}-${MC.ph}`;LS.set("mcfg",MC);mPresets();mIdle()}});
+function mInvTxt(){$("#mInv").textContent="⇅ Phase lente : "+(MC.inv?"vers le haut":"vers le bas");$("#lTop").textContent=MC.inv?"bas":"haut";$("#lBot").textContent=MC.inv?"haut":"bas"}
+$("#mInv").onclick=()=>{MC.inv=!MC.inv;LS.set("mcfg",MC);mInvTxt()};
+const PH=()=>[["ecc",MC.ecc],["pl",MC.pl],["con",MC.con],["ph",MC.ph]].filter(x=>x[1]>0);
+const PLAB={ecc:"Lent",pl:"Pause",con:"Rapide",ph:"Pause"};
+function dirWord(ph){const down=(ph==="ecc")!==MC.inv;return ph==="ecc"||ph==="con"?(down?"Descends":"Monte"):"Tiens"}
+function mIdle(){M.pos=0;mBall(0);$("#mTitle").textContent="Prêt";$("#mBig").textContent=MC.n;$("#mInfo").textContent=`${MC.reps} rép. × ${MC.sets} série${MC.sets>1?"s":""} · ${(PH().reduce((a,x)=>a+x[1],0)*MC.reps).toFixed(0)} s par série`}
+function mBall(pos){$("#ball").style.top=(12+pos*76)+"%"}
+function mBtns(){$("#mSet").style.display=M.run?"none":"";$("#mBig").style.fontSize=M.run?"clamp(80px,22vw,220px)":"";$("#mStart").style.display=M.run?"none":"";["mPause","mStop"].forEach(id=>$("#"+id).style.display=M.run?"":"none");$("#mPause").textContent=M.paused?"▶ Reprendre":"❙❙ Pause"}
+$("#mStart").onclick=()=>{ac();if(!PH().length)return;M.run=true;M.paused=false;M.rep=1;M.set=1;M.seq=PH();M.pi=-1;M.phase="prep";M.t0=now();M.dur=3;M.last=null;mBtns();wake(true);say("Préparez-vous")};
+$("#mPause").onclick=()=>{if(!M.paused){M.paused=true;M.pauseAt=now()}else{M.paused=false;M.t0+=now()-M.pauseAt}mBtns()};
+$("#mStop").onclick=()=>{M.run=false;mBtns();mIdle();wake(false)};
+function mGo(phase,dur){M.phase=phase;M.dur=dur;M.t0=now();M.last=null}
+function mNext(){if(M.phase==="prep"||M.phase==="rest"){M.pi=0;mGo(M.seq[0][0],M.seq[0][1]);mCue();return}
+  M.pi++;if(M.pi<M.seq.length){mGo(M.seq[M.pi][0],M.seq[M.pi][1]);mCue();return}
+  if(M.rep<MC.reps){M.rep++;M.pi=0;mGo(M.seq[0][0],M.seq[0][1]);mCue();return}
+  if(M.set<MC.sets){M.set++;M.rep=1;mGo("rest",Math.max(3,MC.rest));endTone();say("Repos");return}
+  M.run=false;mBtns();$("#mTitle").textContent="Terminé ✓";$("#mBig").textContent="";endTone();say("Terminé, bravo");wake(false)}
+function mCue(){const ph=M.phase;if(ph==="ecc"){beep(440,0.18);say(dirWord("ecc")+" lentement")}else if(ph==="con"){beep(1046,0.12);say(dirWord("con"))}else{beep(700,0.06)}}
+function mTick(){if(!M.run)return;const el=(M.paused?M.pauseAt:now())-M.t0,left=M.dur-el,f=clamp(el/M.dur,0,1);
+  const lowPos=1,highPos=0;let pos=M.pos;const ph=M.phase;
+  const slowDown=!MC.inv; // phase lente vers le bas par défaut
+  if(ph==="ecc")pos=slowDown?highPos+f*(lowPos-highPos):lowPos-f*(lowPos-highPos);
+  else if(ph==="con")pos=slowDown?lowPos-f*(lowPos-highPos):highPos+f*(lowPos-highPos);
+  else if(ph==="pl")pos=slowDown?lowPos:highPos;else if(ph==="ph"||ph==="prep"||ph==="rest")pos=slowDown?highPos:lowPos;
+  M.pos=pos;mBall(pos);
+  $("#ball").style.background=ph==="ecc"?"#f59e0b":ph==="con"?"#22c55e":ph==="rest"?"#38bdf8":"#94A3B8";
+  const t=ph==="prep"?"Préparez-vous":ph==="rest"?"Repos":dirWord(ph)+" · "+PLAB[ph];
+  $("#mTitle").textContent=(M.paused?"PAUSE · ":"")+t;$("#mTitle").style.color=ph==="ecc"?"#f59e0b":ph==="con"?"#22c55e":"#e8eef4";
+  $("#mBig").textContent=ph==="rest"||ph==="prep"?fmt(left):Math.ceil(left)+"";
+  $("#mInfo").textContent=`Rép. ${M.rep} / ${MC.reps} · série ${M.set} / ${MC.sets} · tempo ${MC.n}`;
+  const sec=Math.ceil(left);if(!M.paused&&sec!==M.last){M.last=sec;if((ph==="prep"||ph==="rest")&&sec<=3&&sec>=1)beep(660,0.1);else if(ph==="ecc"&&sec>=1&&el>0.3)beep(520,0.05,0.15)}
+  if(!M.paused&&left<=0)mNext()}
+
+/* ---- boucle ---- */
+function loop(){tTick();iTick();mTick();requestAnimationFrame(loop)}
+iPresets();iFill();iPlan();iIdle();mPresets();mFill();mIdle();requestAnimationFrame(loop);
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+window.__appReady=true;
+</script>
+</body>
+</html>
