@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Myofeed — biofeedback EMG</title>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="../shared/brand.css?v=10">
+<link rel="stylesheet" href="../shared/brand.css?v=10"><meta name="x-v" content="23">
 <script src="../shared/diag.js?v=10"></script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
@@ -106,7 +106,8 @@ th{color:var(--muted);font-weight:600}
 .cbar{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:35;background:#3a2c08;border:1px solid var(--warn);padding:8px 12px;border-radius:12px;display:none;align-items:center;gap:10px;flex-wrap:wrap;max-width:94vw;box-shadow:0 6px 24px #000a}
 .cbar.ok{background:#0e3320;border-color:var(--ok)}.cbar.err{background:#3a1012;border-color:var(--bad)}.cbar button{min-height:36px;padding:4px 12px;font-size:14px}
 @media (max-width:1000px){main{grid-template-columns:1fr 270px}.patient{max-width:140px}.logo span{display:none}}
-@media (orientation:portrait){main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:1px solid var(--line);max-height:40vh}}
+@media (orientation:portrait) and (max-width:699px){main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:1px solid var(--line);max-height:40vh}}
+@media (orientation:portrait) and (min-width:700px){main{grid-template-columns:1fr 280px}aside{padding:12px}aside .seg{flex-wrap:wrap}aside .seg button{padding:8px 6px;font-size:13px;flex:1 1 30%}}
 @media (max-width:640px){
   header{flex-wrap:wrap;gap:6px;padding:6px 8px}.logo span{display:none}.patient{max-width:none;flex:1;min-width:90px}.spacer{display:none}
   .chip{padding:4px 6px 4px 8px;min-height:40px;gap:6px}.chip .sub{display:none}.chip .nm{font-size:12px}.chip button{padding:4px 8px;font-size:12px;min-height:32px}
