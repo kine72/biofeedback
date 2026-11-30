@@ -914,6 +914,10 @@ const GAMES={
   bougie:{e:"🕯️",n:"Bougie zen",dur:1,d:"Relâchement : la flamme grandit tant que l'activation reste très basse, et vacille au moindre recrutement. Trapèze supérieur, co-contractions parasites."},
   bascule:{e:"⚖️",n:"Bascule A/B",two:1,dur:1,d:"Avec 2 capteurs : activer le muscle désigné et garder l'autre au repos, puis inverser. Agoniste/antagoniste, VMO/VL, dissociation."}
 };
+/* jeux communs avec Isofeed (shared/games.js) */
+if(window.BFGames) ["car","rfd","stab","sense"].forEach(k=>{ const g=BFGames.INFO[k]; GAMES[k]={e:g.e,n:g.n,d:g.d,ext:1,dur:k==="rfd"?0:1}; });
+function pRawMyo(s){ if(!s) return 0; if(s.mvc) return Math.max(0,(s.mv-(s.rest||0))/s.mvc*100); return s.pct||0; }
+function mkExt(){ return BFGames.create(game.id,{thr:settings.lo,amp:5,dur:game.dur,lvl:game.lvl,endW:4,word:"Contractez",beep:(f,d)=>audio.beep(f,d)}); }
 const game={running:false,id:"ballon",lvl:2,dur:60,t:0,score:0,goodT:0,health:1,goalT:48,stars:[],clouds:[],ended:null};
 const scoreKey=()=>"scores."+(($("#patient").value||"_").trim().toLowerCase());
 function startGame(){ const act=connected(); if(!act.length){ toast("Connectez un capteur (ou le mode démo)."); return; } const G=GAMES[game.id];
@@ -923,6 +927,7 @@ function startGame(){ const act=connected(); if(!act.length){ toast("Connectez u
   if(game.id==="cibles") newTarget();
   if(game.id==="reflexe"){ game.phase="ready"; game.phaseT=0; game.wait=1.5+Math.random()*3; }
   if(game.id==="record"){ game.phase="prep"; game.phaseT=0; game.trial=0; }
+  game.ext=G.ext?mkExt():null;
   recorder.begin("game","Jeu — "+G.n+" (niv. "+game.lvl+")",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); renderAside(); }
 function gameResult(){ const G=GAMES[game.id]; let label="", score=0;
   const pc=game.tot?game.inT/game.tot*100:0;
@@ -934,6 +939,7 @@ function gameResult(){ const G=GAMES[game.id]; let label="", score=0;
   else if(game.id==="record"){ score=Math.round(game.rec); label=Math.round(game.rec)+" % CMV"+(game.rec>game.best&&game.best?" 🏆 record battu":""); if(game.rec>game.best) store.set("rec."+(($("#patient").value||"_").trim().toLowerCase()),game.rec); }
   else if(game.id==="bougie"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps relâché (sous "+relaxThr()+" %)"; }
   else if(game.id==="bascule"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps bien dissocié"; }
+  else if(G.ext&&game.ext){ const r=game.ext.result(); score=r.score; label=r.label; game.lastMetrics=r.metrics; }
   return {label,score}; }
 function endGame(done){ if(!game.running) return; game.running=false; const G=GAMES[game.id]; let {label,score}=gameResult();
   if((game.sets||1)>1){ const all=(game.results||[]).concat(game.t>=0?[{label,score}]:[]); if(all.length){ score=Math.round(all.reduce((a,r)=>a+r.score,0)/all.length); label=all.map((r,k)=>"S"+(k+1)+" : "+r.label).join(" · "); } }
@@ -952,15 +958,16 @@ function drawGame(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   const s=act[0], i=S.indexOf(s), p=disp[i], G=GAMES[game.id];
   if(game.running&&game.resting){ game.restLeft-=dt; drawGameRest(); if(game.restLeft<=0){ game.resting=false; game.set++;
-      Object.assign(game,{t:-3,score:0,goodT:0,health:1,tot:0,inT:0,stars:[],lastBroken:null,wallDone:false,gardenDone:false,fall:[],spawned:0,_sp:0,hold:0}); if(game.id==="cibles") newTarget(); audio.beep(880,0.2); } return; }
+      Object.assign(game,{t:-3,score:0,goodT:0,health:1,tot:0,inT:0,stars:[],lastBroken:null,wallDone:false,gardenDone:false,fall:[],spawned:0,_sp:0,hold:0}); if(game.id==="cibles") newTarget(); if(G.ext) game.ext=mkExt(); audio.beep(880,0.2); } return; }
   if(game.running){ game.t+=dt; if(game.t>=0&&G.dur&&game.t>=game.dur){ if(game.set<game.sets){ game.results.push(gameResult()); game.resting=true; game.restLeft=Math.max(3,settings.gameRest||30); audio.enter(); } else endGame(true); } }
   const live=game.running&&game.t>=0;
   if(live&&G.thr){ game.tot+=dt; const it=inTarget(p); if(it){ game.inT+=dt; game.goodT+=dt; } game.health=clamp(game.health+(it?0.9:-0.35)*dt,0,1); }
   if(game.id==="ballon") gBallon(dt,p,live); else if(game.id==="wall") drawWallS(dt,game); else if(game.id==="garden") drawGardenS(dt,game);
   else if(game.id==="cibles") gCibles(dt,p,live); else if(game.id==="reflexe") gReflexe(dt,p); else if(game.id==="record") gRecord(dt,p,s); else if(game.id==="bougie") gBougie(dt,p,live); else if(game.id==="bascule") gBascule(dt,live);
+  else if(G.ext&&game.ext){ if(live) game.ext.tick(pRawMyo(s)); ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H); game.ext.draw(ctx,W,H); if(live&&!G.dur&&game.ext.done) endGame(true); }
   // HUD commun
   if(game.running&&game.t<0) txt(Math.ceil(-game.t)+"",W/2,H/2,120,"#e8eefc");
-  if(live&&G.dur){ const rem=Math.max(0,game.dur-game.t); txt(Math.ceil(rem)+" s",W-24,34,26,"#ffffff","right"); }
+  if(live&&G.dur&&!G.ext){ const rem=Math.max(0,game.dur-game.t); txt(Math.ceil(rem)+" s",W-24,34,26,"#ffffff","right"); }
   if(!game.running){ ctx.fillStyle="#0b1220d9"; rr(W/2-240,H/2-90,480,180,24); ctx.fill(); ctx.strokeStyle="#25324e"; ctx.stroke();
     if(game.ended){ txt(G.e+" "+G.n,W/2,H/2-44,24,"#8c9bbd"); txt(game.ended.label,W/2,H/2,26,"#e8eefc"); txt("Touchez « Jouer » pour rejouer",W/2,H/2+44,15,"#2dd4bf","center",700); }
     else { txt(G.e+" "+G.n,W/2,H/2-30,32,"#e8eefc"); txt("Choisissez le jeu à droite, puis « Jouer »",W/2,H/2+16,16,"#2dd4bf","center",700); } }
@@ -1188,6 +1195,8 @@ function renderAside(){
     if(G0.dur) h+=`<label>Durée : <b id="vgd">${game.dur}</b> s</label><input type="range" id="rgd" min="20" max="180" step="10" value="${game.dur}">`;
     if(G0.dur) h+=`<div class="row"><div><label>Séries</label><input type="number" id="nGSets" min="1" max="10" value="${settings.gameSets||1}"></div><div><label>Repos entre séries (s)</label><input type="number" id="nGRest" min="3" max="600" value="${settings.gameRest||30}"></div></div>`;
     if(G0.thr) h+=`<p class="small muted">Seuil utilisé : ${settings.lo} % CMV (réglable avec −5 / +5).</p>`;
+    if(G0.ext&&game.id!=="rfd") h+=`<label>Seuil du jeu : <b id="vgt">${settings.lo}</b> % CMV</label><input type="range" id="rgt" min="10" max="100" step="5" value="${settings.lo}">`;
+    if(game.id==="rfd") h+=`<p class="small muted">Explosivité : réglez l'acquisition à 50 Hz (⚙) pour une mesure plus fine ; à 20 Hz, le temps est interpolé entre deux mesures.</p>`;
     h+=`<div class="card small"><b>Meilleurs scores${$("#patient").value?" de "+esc($("#patient").value):""}</b><br>${Object.keys(sc).length?Object.entries(sc).map(([k,v])=>`${GAMES[k]?GAMES[k].e+" "+GAMES[k].n:k} : <b>${esc(v.label)}</b>`).join("<br>"):"Pas encore de partie."}</div>`;
     h+=`<p class="small muted">${connected().some(s=>s.mvc)?"":"⚠ Sans calibration, les % sont relatifs au plus haut niveau vu : calibrez pour des scores comparables."}</p>`;
   } else if(mode==="bilan"){
@@ -1244,6 +1253,7 @@ function bindAside(){
   document.querySelectorAll("[data-game]").forEach(b=>b.onclick=()=>{ if(game.running) return; game.id=b.dataset.game; game.ended=null; renderAside(); });
   document.querySelectorAll("#lvlSeg button").forEach(b=>b.onclick=()=>{ if(game.running) return; game.lvl=+b.dataset.l; renderAside(); });
   on("rgd","input",e=>{ game.dur=+e.target.value; $("#vgd").textContent=game.dur; });
+  on("rgt","input",e=>{ settings.lo=+e.target.value; $("#vgt").textContent=settings.lo; saveSettings(); showAdj(); });
   on("btnGame","click",()=>{ audio.unlock(); game.running?endGame(false):startGame(); });
   on("btnPrint","click",()=>window.print());
   on("btnPdf","click",()=>shareBilanPdf());
@@ -1462,3 +1472,5 @@ if(new URLSearchParams(location.search).has("demo")){ demo.on=true; setTimeout((
 renderChips(); renderAside(); resize(); requestAnimationFrame(frame);
 if(settings.pinHash) lockApp(); else afterUnlock();
 log("Myofeed prêt. Liaison : "+(useBle()?"Bluetooth basse consommation":"série (classique)")+" · Web Bluetooth : "+(BleDevice.supported()?"oui":"non")+" · Web Serial : "+(SerialDevice.supported()?"oui":"non")+" · contexte sécurisé : "+window.isSecureContext);
+
+window.bfQuit=async()=>{ try{ if(series.running) stopSeries(false); if(timed.on) stopTimed(true); if(ami.running) endAmi(false); if(game.running) endGame(false); if(rocket.running) stopRocket(false); }catch(_){} try{ store.set("session",recorder.activities); }catch(_){} for(let i=0;i<2;i++){ const s=S[i]; if(s.dev){ s.intentional=true; await disconnectSensor(i); } } };

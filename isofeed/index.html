@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="../shared/brand.css?v=10">
 <script src="../shared/diag.js?v=10"></script>
-<script src="../shared/update.js?v=1"></script>
+<script src="../shared/update.js?v=2"></script>
 <link rel="icon" href="icon-192.png">
 <title>Isofeed — Tindeq Progressor</title>
 <style>
@@ -234,6 +234,7 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
       <div><label>Référence (100 %)</label><select id="gRef"></select></div>
       <div><label>Référence manuelle (kg)</label><input id="gRefKg" type="number" step="0.5" value="30"></div>
       <div><label>Durée (s)</label><input id="gDur" type="number" value="60"></div>
+      <div><label>Seuil voiture / zone / sens (% CMV)</label><input id="gThr" type="number" min="10" max="100" value="70"></div>
       <div><label>Difficulté</label><div class="seg" id="gLvl"><button data-l="1">Facile</button><button data-l="2">Moyen</button><button data-l="3">Difficile</button></div></div>
     </div>
   </div>
@@ -354,11 +355,12 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 <div id="toast"></div>
 
 <script src="../shared/brand.js?v=10"></script>
-<script src="../shared/bfstore.js?v=10"></script>
+<script src="../shared/games.js?v=1"></script>
+<script src="../shared/bfstore.js?v=11"></script>
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
- join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=13";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=14";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>

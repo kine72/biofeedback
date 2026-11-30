@@ -301,8 +301,8 @@ function drawFrame(){
   R.curMax=scaleMax();while(R.trace.length&&R.trace[0][0]<t-12)R.trace.shift();
   CX.clearRect(0,0,CW,CH);
   const v=R.forceView||R.view;
-  {const bv=v==="big"||v==="simple"||v==="zero";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
-  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="zero")drawZero(f);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
+  {const bv=v==="big"||v==="simple"||v==="zero"||v==="ext";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
+  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="zero")drawZero(f);else if(v==="ext"){if(RUN.ext)RUN.ext.draw(CX,CW,CH)}else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
   drawConfetti();
   // son hors zone
   if(R.phase==="work"&&R.target&&S().zoneSnd&&R.elapsed()>1.2&&R.pattern!=="explosif"){const inz=inZ(p,R.target(R.elapsed()));if(!inz&&FX.lastZone)beep(300,0.08,0.12);FX.lastZone=inz}
@@ -754,6 +754,7 @@ const GAMES=[
  {id:"wall",e:"🧱",n:"Mur de briques",d:"Tenir au-dessus du seuil fait tomber les briques une à une. Abattre le mur avant la fin."},
  {id:"garden",e:"🌱",n:"Jardin",d:"La plante pousse tant que le patient tient au-dessus du seuil, et fane quand il décroche. Idéal pour les enfants."},
  {id:"tug",e:"🏆",n:"Battre son record",d:"3 essais de force maximale avec la ligne du record : le patient doit la dépasser."}];
+["car","rfd","stab","sense"].forEach(k=>{if(window.BFGames){const g=BFGames.INFO[k];GAMES.push({id:k,e:g.e,n:g.n,d:g.d,ext:1})}});
 function renderGames(){
   const zs=[...new Set(DB.sessions.filter(s=>s.pid===DB.current).map(s=>s.zone+"|"+s.side))];
   $("#gRef").innerHTML=`<option value="manual">Manuelle (ci-contre)</option>`+zs.map(k=>{const [z,sd]=k.split("|");const l=lastCmv(DB.current,z,sd);return l?`<option value="${esc(k)}">${esc(z)} ${sd!=="-"?sd:""} · ${fmtF(l.peak)} ${uF()}</option>`:""}).join("");
@@ -765,6 +766,17 @@ function renderGames(){
   $("#gScores").innerHTML=Object.keys(best).length?Object.values(best).map(g=>`${(GAMES.find(x=>x.id===g.game)||{}).e} ${(GAMES.find(x=>x.id===g.game)||{}).n} : <b>${g.label}</b> (${fmtDate(g.date)})`).join("<br>"):"Pas encore de partie.";}
 $$("#gLvl button").forEach(b=>b.onclick=()=>{S().gameLvl=+b.dataset.l;save();renderGames()});
 function gameRef(){const v=$("#gRef").value;if(v==="manual")return +$("#gRefKg").value||30;const [z,sd]=v.split("|");return lastCmv(DB.current,z,sd)?.peak||30}
+/* Jeux communs (shared/games.js) : voiture, explosivité, zone qui rétrécit, sens de la force */
+function pRawIso(){const b=SIG.buf[SIG.buf.length-1];return b&&RUN.ref?(b[1]-SIG.offset)/RUN.ref*100:0}
+async function gameExt(id,ref,lvl,dur){const thr=clamp(+$("#gThr").value||70,10,100);
+  const G=BFGames.create(id,{thr,amp:5,dur,lvl,endW:2,word:"Tirez",beep:(f,d)=>beep(f,d),say});
+  RUN.ext=G;RUN.view="ext";RUN.gameGoal=()=>ref*G.demo()/100;
+  RUN.gameTick=()=>{G.tick(pRawIso());if(G.done&&RUN.resolve){const r=RUN.resolve;RUN.resolve=null;r("done")}};
+  await phase("cd",3,{label:BFGames.INFO[id].n,info:"Préparez-vous…"});beep(1046,0.2);
+  await phase("game",G.dur||3600,{label:BFGames.INFO[id].n,info:""});
+  const r=G.result();RUN.extMetrics=r.metrics;confetti();showMsg("",0);
+  await waitChoice(`<b>${BFGames.INFO[id].e} ${BFGames.INFO[id].n}</b><br>${r.label}<div class="row" style="margin-top:10px"><button class="ok" onclick="RUN.choice('ok')">OK</button></div>`);
+  RUN.ext=null;return{score:r.score,label:r.label,metrics:r.metrics}}
 async function startGame(id){
   if(DEV.mode==="off"){toast("Connectez le Progressor (ou activez le mode démo)");return}
   const lvl=S().gameLvl,dur=clamp(+$("#gDur").value||60,10,600),ref=gameRef();
@@ -776,6 +788,7 @@ async function startGame(id){
       const r=await runCMV("Battre son record",$("#gRef").value==="manual"?0:prev,"CMV");st.trials=o.t;
       result={score:r.best.peak,label:fmtF(r.best.peak)+" "+uF()+(prev&&r.best.peak>prev&&$("#gRef").value!=="manual"?" 🏆 record battu":"")};}
     else if(id==="reflex"){result=await gameReflex(ref,lvl)}
+    else if(GAMES.find(g=>g.id===id).ext){result=await gameExt(id,ref,lvl,dur)}
     else{
       const thr=id==="wall"||id==="garden";
       const I=thr?[0,40,55,70][lvl]:[0,30,45,60][lvl],tol=[0,12,8,5][lvl];RUN.tol=tol;RUN.fbMode=thr?"seuil":"zone";RUN.proto={pattern:"plateau",intensity:I,work:1e6,tol,mode:thr?"seuil":"zone"};setIntensity(I,true);RUN.target=null;
@@ -797,7 +810,7 @@ async function startGame(id){
     }
   }catch(e){if(!(e instanceof Abort))console.error(e)}
   closeRunner();RUN.gameTick=null;RUN.gameTarget=null;RUN.gs=null;
-  if(result){DB.games.push({pid:DB.current,game:id,date:Date.now(),score:result.score,label:result.label});save();toast(result.label,4000)}
+  if(result){DB.games.push({pid:DB.current,game:id,date:Date.now(),score:result.score,label:result.label,metrics:result.metrics||null});save();toast(result.label,4000)}
   renderGames();}
 async function gameReflex(ref,lvl){const G1=RUN.gs={results:[],msg:""};const thr=10;
   for(let i=0;i<5;i++){G1.msg=`Essai ${i+1}/5 · relâchez et attendez le vert…`;$("#flash").style.display="none";
@@ -1018,3 +1031,5 @@ if(S().pinHash)lockApp();else afterUnlock();
 requestAnimationFrame(drawFrame);
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 log("Isofeed prêt. Web Bluetooth :",!!navigator.bluetooth);
+
+window.bfQuit=async()=>{if(RUN.active){RUN.aborted=true;RUN.resolve&&RUN.resolve("abort");RUN.choice&&RUN.choice("abort");await new Promise(r=>setTimeout(r,600))}save();await disconnect()};
