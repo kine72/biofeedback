@@ -699,7 +699,7 @@ const series={ running:false, paused:false, phase:"idle", rep:0, k:0, set:1, tPh
 const totalReps=()=>settings.seriesReps*(settings.seriesSets||1);
 function startSeries(){ if(!connected().length){ toast("Connectez un capteur (ou le mode démo)."); return; }
   const s0=connected()[0];
-  Object.assign(series,{running:true,paused:false,phase:"prep",rep:0,k:0,set:1,tPhase:0,phaseDur:3,reps:[],controls:[],cur:null,buf:[],goodT:0,health:1,lastBroken:null,wallDone:false,gardenDone:false,startMvc:s0.mvc||0,endCmv:null,lostDuring:0,goalT:Math.max(5,totalReps()*Math.max(1,settings.seriesHold-1)*0.85)});
+  Object.assign(series,{running:true,paused:false,phase:"prep",rep:0,k:0,set:1,tPhase:0,phaseDur:3,reps:[],controls:[],cur:null,buf:[],goodT:0,health:1,lastBroken:null,wallDone:false,gardenDone:false,startMvc:s0.mvc||0,endCmv:null,endTrials:[],lostDuring:0,goalT:Math.max(5,totalReps()*Math.max(1,settings.seriesHold-1)*0.85)});
   recorder.begin("series","Séries "+(settings.seriesSets>1?settings.seriesSets+"×":"")+settings.seriesReps+"×"+settings.seriesHold+" s",{lo:settings.lo,hi:settings.hi,hold:settings.seriesHold,rest:settings.seriesRest,sets:settings.seriesSets,goal:settings.goal});
   savePatientSetup(); saveDraft(); renderAside(); }
 function stopSeries(done){ if(!series.running) return; series.running=false; series.paused=false; series.phase="done";
@@ -719,7 +719,7 @@ function stopSeries(done){ if(!series.running) return; series.running=false; ser
 }
 function saveDraft(){ if(!recorder.cur) return; try{ store.set("draft",{...recorder.cur, samples:recorder.cur.samples.slice(-6000), reps:series.reps, controls:series.controls, patient:$("#patient").value||"", partial:true}); }catch(_){} }
 function maxOf(buf,rest){ let best=0; for(let i=0;i<buf.length;i++){ let sum=0,c=0; for(let j=i;j<buf.length&&buf[j].t-buf[i].t<=500;j++){ sum+=buf[j].mv; c++; } if(c) best=Math.max(best,sum/c); } return Math.max(0,best-(rest||0)); }
-function setPhase(ph,dur){ series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); }
+function setPhase(ph,dur){ series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); try{showAdj()}catch(_){} }
 function seriesTick(dt){
   if(!series.running||series.paused) return; const s=connected()[0]; if(!s) return; const i=S.indexOf(s); const p=s.pct;
   series.tPhase+=dt;
@@ -754,12 +754,32 @@ function seriesTick(dt){
       choice(`<h2 style="color:var(--ok)">Hausse de ${d.toFixed(0)} %</h2><p>Activation maximale ${(val*1000).toFixed(0)} µV contre ${(ref*1000).toFixed(0)} µV au départ : l'inhibition se lève ?</p><p>Avec la nouvelle référence, le même seuil de ${settings.lo} % demandera plus d'activation.</p>`,
         [["Garder la référence",goRest],["Nouvelle référence",()=>{ s.mvc=val; store.set(calKey(s),{rest:s.rest,mvc:s.mvc,centered:s.centered,date:Date.now()}); c.decision="nouvelle réf."; goRest(); },"primary"]]);
     } else { toast("Contrôle : "+(d>0?"+":"")+d.toFixed(0)+" %"); goRest(); }
-  } else if(ph==="endprep"){ series.buf=[]; audio.beep(990,0.25); setPhase("end",4);
-  } else if(ph==="end"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest), ref=series.startMvc||s.mvc; series.endCmv={val,pct:ref?val/ref*100:0}; stopSeries(true); }
+  } else if(ph==="endprep"){ series.endTrials=series.endTrials||[]; audio.beep(880,0.15); setPhase("endgate",1e9);
+  } else if(ph==="end"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest), ref=series.startMvc||s.mvc; series.endTrials.push(val);
+    const best=Math.max(...series.endTrials); series.endCmv={val:best,pct:ref?best/ref*100:0,trials:series.endTrials.slice()}; setPhase("endres",1e9); }
 }
-function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(settings.goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?(series.ctrlDue?"REPOS (série) · puis CMV":"REPOS (série)"):(series.ctrlDue?"REPOS · puis CMV de contrôle":"REPOS"); }
+function endLaunch(){ series.buf=[]; audio.beep(990,0.25); setPhase("end",4); }
+function endAgain(){ setPhase("endgate",1e9); }
+function endValidate(){ stopSeries(true); }
+function drawEndGate(){ const s=connected()[0], i=S.indexOf(s), p=disp[i], ref=series.startMvc||s.mvc;
+  if(series.phase==="endgate"){ const ok=p<5, col=ok?"#22c55e":"#f59e0b"; const n=(series.endTrials||[]).length;
+    const lab="CMV de fin"+(n?" · essai "+(n+1):"")+" · patient relâché, même position qu'au départ";
+    txt(lab,W/2,H*0.12,fitTxt(lab,W*0.92,Math.round(H*0.045),700),"#8c9bbd","center",700);
+    const t=Math.round(p)+" %"; txt(t,W/2,H*0.4,fitTxt(t,W*0.8,Math.round(Math.min(H*0.34,W*0.26)),800),col,"center",800);
+    txt((s.mv*1000).toFixed(0)+" µV",W/2,H*0.6,Math.round(Math.max(14,H*0.04)),"#8c9bbd","center",600);
+    const m=ok?"✓ Relâché : vous pouvez lancer la mesure":"Pas relâché : le muscle doit être au repos avant de lancer";
+    txt(m,W/2,H*0.72,fitTxt(m,W*0.92,Math.round(H*0.045),700),col,"center",700);
+    {const h="Bouton « ▶ Lancer la mesure » en bas";txt(h,W/2,H*0.82,fitTxt(h,W*0.7,Math.round(Math.max(13,H*0.03)),500),"#8c9bbd","center",500);}
+  } else { const e=series.endCmv, d=e.pct-100, col=d<=-settings.ctrlDrop?"#f43f5e":d>=settings.ctrlRise?"#22c55e":"#e8eefc";
+    txt("CMV de fin"+(e.trials.length>1?" · meilleure de "+e.trials.length+" essais":""),W/2,H*0.14,Math.round(Math.max(16,H*0.045)),"#8c9bbd","center",700);
+    const t=(d>0?"+":"")+d.toFixed(0)+" %"; txt(t,W/2,H*0.4,fitTxt(t,W*0.8,Math.round(Math.min(H*0.3,W*0.24)),800),col,"center",800);
+    const l2=(e.val*1000).toFixed(0)+" µV contre "+(ref*1000).toFixed(0)+" µV au départ"; txt(l2,W/2,H*0.6,fitTxt(l2,W*0.9,Math.round(H*0.045),600),"#e8eefc","center",600);
+    const l3="Essais : "+e.trials.map(v=>(v*1000).toFixed(0)).join(" / ")+" µV · la meilleure est gardée"; txt(l3,W/2,H*0.7,fitTxt(l3,W*0.9,Math.round(H*0.035),500),"#8c9bbd","center",500);
+    {const h="« ↻ Refaire » ou « ✓ Valider » en bas";txt(h,W/2,H*0.82,fitTxt(h,W*0.7,Math.round(Math.max(13,H*0.03)),500),"#8c9bbd","center",500);} } }
+function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(settings.goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="endgate"?"CMV de fin : prêt ?":ph==="endres"?"CMV de fin : résultat":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?(series.ctrlDue?"REPOS (série) · puis CMV":"REPOS (série)"):(series.ctrlDue?"REPOS · puis CMV de contrôle":"REPOS"); }
 function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
+  if(series.running&&(series.phase==="endgate"||series.phase==="endres")){ drawEndGate(); return; }
   const v=settings.seriesView; if(v==="wall"||v==="garden"){ (v==="wall"?drawWallS:drawGardenS)(dt); seriesHud(); return; }
   if(v==="big"||v==="simple"){ drawSeriesBig(v); return; }
   if(v==="curve"){ if(series.running&&series.phase!=="hold"){ drawSeriesBig("big"); return; }
@@ -867,7 +887,7 @@ function drawGardenS(dt,st){ st=st||series; const s=connected()[0], p=disp[S.ind
 
 function adjust(dv){ if(settings.goal==="reach"){ settings.lo=clamp(settings.lo+dv,1,150); settings.hi=clamp(settings.hi+dv,settings.lo+2,160); } else settings.lo=clamp(settings.lo+dv,1,150); saveSettings(); showAdj(); try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
   const r=$("#rlo"); if(r){ r.value=settings.lo; const v=$("#vlo"); if(v) v.textContent=settings.lo; } const r2=$("#rhi"); if(r2){ r2.value=settings.hi; const v2=$("#vhi"); if(v2) v2.textContent=settings.hi; } }
-function showAdj(){ const show=connected().length&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
+function showAdj(){ const show=connected().length&&!(series.running&&["endgate","endres","endprep","end"].includes(series.phase))&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
 $("#adjM").onclick=()=>adjust(-5); $("#adjP").onclick=()=>adjust(5);
 cv.addEventListener("pointerdown",e=>{ if(!connected().length||!lastGeo||!["gauge","curve"].includes(mode)) return; const r=cv.getBoundingClientRect(), y=e.clientY-r.top, g=lastGeo; if(y<g.top-10||y>g.bot+10) return;
   const pc=Math.round(((g.bot-y)/(g.bot-g.top)*g.maxP)/5)*5; if(settings.goal==="reach"){ const w=settings.hi-settings.lo; settings.lo=clamp(pc-Math.round(w/2),1,150); settings.hi=settings.lo+w; } else settings.lo=clamp(pc,1,150); adjust(0); });
@@ -1235,15 +1255,18 @@ let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true;
 let focusOn=false, runBarKey="";
 function updateFocus(){ const f=!!(series.running||timed.on||ami.running||game.running||rocket.running);
   if(f!==focusOn){ focusOn=f; if(!f) curveFrozen.on=false; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
-  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView:timed.on?"t":game.running?"g":rocket.running?"r":"a"):"";
+  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep","endprep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView+(["endgate","endres"].includes(series.phase)?series.phase:""):timed.on?"t":game.running?"g":rocket.running?"r":"a"):"";
   if(key!==runBarKey){ runBarKey=key; renderRunBar(); } }
 function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("div"); b.id="runBar"; $("#stage").appendChild(b); }
   if(!focusOn){ b.style.display="none"; return; } b.style.display="flex"; let h="";
   if(series.running&&settings.seriesView==="curve") h+=`<button id="rbFreeze" style="color:#fde047;border-color:#fde047">${curveFrozen.on?"▶ Reprendre le direct":"❄ Figer la courbe"}</button>`;
-  if(series.running){ h+=`<button id="rbPause">${series.paused?"▶ Reprendre":"❙❙ Pause"}</button>`; if(["rest","setrest","prep"].includes(series.phase)) h+=`<button id="rbSkip">⏭ Passer le repos</button>`; }
+  if(series.running&&series.phase==="endgate"){ h+=`<button id="rbLaunch" class="primary" style="font-size:20px;padding:14px 22px">▶ Lancer la mesure</button>`; }
+  else if(series.running&&series.phase==="endres"){ h+=`<button id="rbAgain">↻ Refaire (meilleure gardée)</button><button id="rbOk" class="primary" style="font-size:20px;padding:14px 22px">✓ Valider</button>`; }
+  else if(series.running){ h+=`<button id="rbPause">${series.paused?"▶ Reprendre":"❙❙ Pause"}</button>`; if(["rest","setrest","prep","endprep"].includes(series.phase)) h+=`<button id="rbSkip">⏭ Passer le repos</button>`; }
   h+=`<button id="rbStop" class="danger">■ Stop</button>`; b.innerHTML=h; const on=(id,ev,fn)=>{ const el=$("#"+id); if(el) el.addEventListener(ev,fn); };
   on("rbPause","click",()=>{ series.paused=!series.paused; runBarKey=""; });
   on("rbSkip","click",()=>{ series.tPhase=series.phaseDur; });
+  on("rbLaunch","click",endLaunch); on("rbAgain","click",endAgain); on("rbOk","click",endValidate);
   on("rbFreeze","click",toggleFreeze);
   on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); else if(game.running) endGame(false); else if(rocket.running) stopRocket(false); }); }
 /* ---------- Travail chronométré en Jauge / Courbe ---------- */

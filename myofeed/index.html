@@ -118,7 +118,7 @@ th{color:var(--muted);font-weight:600}
   .modal{padding:16px}.calbig{font-size:60px}.banner{font-size:12px}
 }
 body.focus aside,body.focus nav{display:none!important}body.focus .app{grid-template-rows:auto 1fr!important}body.focus main{grid-template-columns:1fr!important;grid-template-rows:1fr!important}
-#runBar{position:absolute;right:14px;bottom:14px;z-index:6;display:none;gap:8px}#runBar button{min-height:56px;font-size:18px;font-weight:700;padding:10px 20px;background:#16213a;border:1px solid var(--line)}#runBar button.danger{background:#3a1420;color:#ffb3c1;border-color:#f43f5e}
+#runBar{position:absolute;right:14px;bottom:14px;z-index:6;display:none;gap:8px}#runBar button{min-height:56px;font-size:18px;font-weight:700;padding:10px 20px;background:#16213a;border:1px solid var(--line)}#runBar button.danger{background:#3a1420;color:#ffb3c1;border-color:#f43f5e}#runBar button.primary{background:var(--accent);color:#04201c;border-color:var(--accent)}
 body.focus .hold{bottom:90px}
 @media print{
   body{background:#fff;color:#000;overflow:visible}
@@ -185,7 +185,7 @@ body.focus .hold{bottom:90px}
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("myofeed",{lsMatch:k=>k.startsWith("myofeed."),
  split:{"myofeed.session":v=>{const arr=JSON.parse(v)||[];return {main:{nb:arr.length},items:arr.map((a,i)=>({dir:"activites",id:(a.time||i)+"_"+String(a.kind||"x"),date:a.time||Date.now(),data:a})),dirs:["activites"]};}},
- join:{"myofeed.session":(main,items)=>JSON.stringify((items.activites||[]).sort((a,b)=>(a.time||0)-(b.time||0)))}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=22";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"myofeed.session":(main,items)=>JSON.stringify((items.activites||[]).sort((a,b)=>(a.time||0)-(b.time||0)))}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=23";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>
