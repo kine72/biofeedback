@@ -531,7 +531,7 @@ function drawParticles(dt){ for(let i=particles.length-1;i>=0;i--){ const p=part
 function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect(x,y,w,h,r); }
 function txt(s,x,y,size,color,align="center",weight=800){ ctx.font=weight+" "+size+"px system-ui,sans-serif"; ctx.fillStyle=color; ctx.textAlign=align; ctx.textBaseline="middle"; ctx.fillText(s,x,y); }
 function inTarget(p){ return settings.goal==="reach" ? (p>=settings.lo&&p<=settings.hi) : settings.goal==="above" ? p>=settings.lo : (p<=settings.lo); }
-function zoneColor(p){ if(settings.goal==="above") return p>=settings.lo?"#22c55e":"#f43f5e"; if(settings.goal==="below") return p<=settings.lo?"#22c55e":p<=settings.lo*1.5?"#f59e0b":"#f43f5e"; return p<settings.lo?"#64748b":p<=settings.hi?"#22c55e":"#f59e0b"; }
+function zoneColor(p){ if(settings.goal==="above") return p>=settings.lo?"#22c55e":"#f43f5e"; if(settings.goal==="below") return p<=settings.lo?"#22c55e":p<=settings.lo*1.5?"#f59e0b":"#f43f5e"; return p<settings.lo?"#f43f5e":p<=settings.hi?"#22c55e":"#f59e0b"; }
 
 function updateLive(dt){
   const act=connected();
@@ -600,7 +600,7 @@ function drawCurve(){
   ctx.strokeStyle="#25324e"; ctx.lineWidth=1;
   for(let p=0;p<=maxP;p+=20){ ctx.beginPath(); ctx.moveTo(L,y(p)); ctx.lineTo(R,y(p)); ctx.stroke(); txt(p+"%",L-8,y(p),12,"#5b6b8c","right",600); }
   for(let s=0;s<=curveWin;s+=Math.max(1,curveWin/10)){ txt("-"+s+" s",R-s/curveWin*(R-L),B+18,11,"#5b6b8c","center",600); }
-  if(settings.goal==="reach"){ ctx.fillStyle="#22c55e1e"; ctx.fillRect(L,y(settings.hi),R-L,y(settings.lo)-y(settings.hi)); }
+  if(settings.goal==="reach"){ ctx.fillStyle="#22c55e2e"; ctx.fillRect(L,y(settings.hi),R-L,y(settings.lo)-y(settings.hi)); }
   else if(settings.goal==="above"){ ctx.fillStyle="#22c55e14"; ctx.fillRect(L,T,R-L,y(settings.lo)-T); ctx.strokeStyle="#ffffff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(L,y(settings.lo)); ctx.lineTo(R,y(settings.lo)); ctx.stroke(); txt("seuil "+settings.lo+" %",L+8,y(settings.lo)-12,14,"#ffffff","left",800); }
   else { ctx.fillStyle="#22c55e14"; ctx.fillRect(L,y(settings.lo),R-L,B-y(settings.lo)); ctx.strokeStyle="#f43f5e88"; ctx.beginPath(); ctx.moveTo(L,y(settings.lo)); ctx.lineTo(R,y(settings.lo)); ctx.stroke(); }
   act.forEach(s=>{
@@ -608,14 +608,18 @@ function drawCurve(){
     ctx.strokeStyle=s.color; ctx.lineWidth=3; ctx.lineJoin="round"; ctx.beginPath(); let first=true, fx0=R, lx=R;
     for(const h of (curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist)){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;fx0=X;} else ctx.lineTo(X,Y); lx=X; }
     if(act.length===1){ ctx.save(); ctx.globalAlpha=0; ctx.stroke(); ctx.restore(); let pv=null,col=null; ctx.lineWidth=3.5;
-      for(const h of s.hist){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p),c=inTarget(h.p)?"#22c55e":"#f43f5e"; if(pv){ if(c!==col){ if(col) ctx.stroke(); ctx.beginPath(); ctx.strokeStyle=c; ctx.moveTo(pv[0],pv[1]); col=c; } ctx.lineTo(X,Y); } pv=[X,Y]; } if(col) ctx.stroke();
-      ctx.beginPath(); first=true; for(const h of s.hist){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;} else ctx.lineTo(X,Y);} }
+      const SRC=curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist; for(const h of SRC){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p),c=zoneColor(h.p); if(pv){ if(c!==col){ if(col) ctx.stroke(); ctx.beginPath(); ctx.strokeStyle=c; ctx.moveTo(pv[0],pv[1]); col=c; } ctx.lineTo(X,Y); } pv=[X,Y]; } if(col) ctx.stroke();
+      ctx.beginPath(); first=true; for(const h of SRC){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;} else ctx.lineTo(X,Y);} }
     else ctx.stroke();
     ctx.lineTo(lx,B); ctx.lineTo(fx0,B); ctx.closePath(); const g=ctx.createLinearGradient(0,T,0,B); g.addColorStop(0,s.color+"44"); g.addColorStop(1,s.color+"00"); ctx.fillStyle=g; ctx.fill();
     ctx.restore();
     const i=S.indexOf(s); ctx.fillStyle=zoneColor(disp[i]); ctx.beginPath(); ctx.arc(R,y(disp[i]),9,0,7); ctx.fill();
     txt(Math.round(disp[i])+"%",R-14,y(disp[i])-22,22,zoneColor(disp[i]),"right");
   });
+  // bornes au premier plan
+  const lines=settings.goal==="reach"?[settings.hi,settings.lo]:[settings.lo];
+  lines.forEach(v=>{ const Y=y(v); ctx.strokeStyle="#ffffff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(L,Y); ctx.lineTo(R,Y); ctx.stroke();
+    ctx.fillStyle="#0b1220"; rr(4,Y-12,L-8,24,6); ctx.fill(); txt(Math.round(v)+" %",L-8,Y,13,"#ffffff","right",800); });
 }
 let curveWin=10;
 
@@ -894,15 +898,15 @@ const game={running:false,id:"ballon",lvl:2,dur:60,t:0,score:0,goodT:0,health:1,
 const scoreKey=()=>"scores."+(($("#patient").value||"_").trim().toLowerCase());
 function startGame(){ const act=connected(); if(!act.length){ toast("Connectez un capteur (ou le mode démo)."); return; } const G=GAMES[game.id];
   if(G.two&&act.length<2){ toast("La bascule demande 2 capteurs connectés (A et B)."); return; }
-  Object.assign(game,{running:true,t:-3,score:0,goodT:0,health:1,tot:0,inT:0,goalT:Math.max(10,game.dur*0.8),stars:[],ended:null,lastBroken:null,wallDone:false,gardenDone:false,fall:[],
+  Object.assign(game,{set:1,sets:G.dur?(settings.gameSets||1):1,results:[],resting:false,restLeft:0,spawned:0,_sp:0,running:true,t:-3,score:0,goodT:0,health:1,tot:0,inT:0,goalT:Math.max(10,game.dur*0.8),stars:[],ended:null,lastBroken:null,wallDone:false,gardenDone:false,fall:[],
     tg:null,hold:0,trials:[],phase:"wait",phaseT:0,wait:0,flash:false,side:0,sideT:0,rec:0,best:store.get("rec."+(($("#patient").value||"_").trim().toLowerCase()),0),buf:[],lastP:0});
   if(game.id==="cibles") newTarget();
   if(game.id==="reflexe"){ game.phase="ready"; game.phaseT=0; game.wait=1.5+Math.random()*3; }
   if(game.id==="record"){ game.phase="prep"; game.phaseT=0; game.trial=0; }
   recorder.begin("game","Jeu — "+G.n+" (niv. "+game.lvl+")",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); renderAside(); }
-function endGame(done){ if(!game.running) return; game.running=false; const G=GAMES[game.id]; let label="", score=0;
+function gameResult(){ const G=GAMES[game.id]; let label="", score=0;
   const pc=game.tot?game.inT/game.tot*100:0;
-  if(game.id==="ballon"){ score=Math.round(pc)*100+game.score; label=pc.toFixed(0)+" % dans la cible · ★ "+game.score; }
+  if(game.id==="ballon"){ score=Math.round(pc)*100+game.score; label=pc.toFixed(0)+" % dans la cible · ★ "+game.score+"/"+(game.spawned||0)+" attrapées"; }
   else if(game.id==="wall"){ score=game.lastBroken||0; label=score+"/48 briques"; }
   else if(game.id==="garden"){ score=Math.round(clamp(game.goodT/game.goalT,0,1)*100); label="plante à "+score+" %"; }
   else if(game.id==="cibles"){ score=game.score; label=score+" cibles en "+game.dur+" s"; }
@@ -910,16 +914,26 @@ function endGame(done){ if(!game.running) return; game.running=false; const G=GA
   else if(game.id==="record"){ score=Math.round(game.rec); label=Math.round(game.rec)+" % CMV"+(game.rec>game.best&&game.best?" 🏆 record battu":""); if(game.rec>game.best) store.set("rec."+(($("#patient").value||"_").trim().toLowerCase()),game.rec); }
   else if(game.id==="bougie"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps relâché (sous "+relaxThr()+" %)"; }
   else if(game.id==="bascule"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps bien dissocié"; }
+  return {label,score}; }
+function endGame(done){ if(!game.running) return; game.running=false; const G=GAMES[game.id]; let {label,score}=gameResult();
+  if((game.sets||1)>1){ const all=(game.results||[]).concat(game.t>=0?[{label,score}]:[]); if(all.length){ score=Math.round(all.reduce((a,r)=>a+r.score,0)/all.length); label=all.map((r,k)=>"S"+(k+1)+" : "+r.label).join(" · "); } }
   game.ended={label,lvl:game.lvl};
   if(done||(G.dur&&game.t>game.dur*0.5)){ recorder.end({resultat:label,niveau:game.lvl}); const sc=store.get(scoreKey(),{}); if(!sc[game.id]||score>sc[game.id].score){ sc[game.id]={score,label}; store.set(scoreKey(),sc); } }
   else recorder.cur=null;
   if(done){ audio.success(); spawn(W/2,H/2,"#fde047",90,9); } renderAside(); }
 const relaxThr=()=>[0,15,10,6][game.lvl];
 function newTarget(){ let n; do{ n=15+Math.random()*(game.lvl===3?75:55); }while(game.tg!=null&&Math.abs(n-game.tg)<12); game.tg=n; game.hold=0; }
+function drawGameRest(){ ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H); const left=Math.max(0,game.restLeft); const r=game.results[game.results.length-1];
+  txt("Repos · puis série "+(game.set+1)+" / "+game.sets,W/2,H*0.26,Math.round(Math.max(20,H*0.05)),"#8c9bbd","center",700);
+  txt(left>=60?Math.floor(left/60)+":"+String(Math.ceil(left%60)%60).padStart(2,"0"):String(Math.ceil(left)),W/2,H*0.52,Math.round(Math.min(H*0.36,W*0.28)),"#ffffff");
+  if(r) txt("Série "+game.set+" : "+r.label,W/2,H*0.8,fitTxt("Série "+game.set+" : "+r.label,W*0.92,Math.round(Math.max(16,H*0.04)),700),"#22c55e","center",700);
+  const c=Math.ceil(left); if(c<=3&&c>=1&&c!==game._rb){ game._rb=c; audio.beep(660,0.1); } }
 function drawGame(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   const s=act[0], i=S.indexOf(s), p=disp[i], G=GAMES[game.id];
-  if(game.running){ game.t+=dt; if(game.t>=0&&G.dur&&game.t>=game.dur){ endGame(true); } }
+  if(game.running&&game.resting){ game.restLeft-=dt; drawGameRest(); if(game.restLeft<=0){ game.resting=false; game.set++;
+      Object.assign(game,{t:-3,score:0,goodT:0,health:1,tot:0,inT:0,stars:[],lastBroken:null,wallDone:false,gardenDone:false,fall:[],spawned:0,_sp:0,hold:0}); if(game.id==="cibles") newTarget(); audio.beep(880,0.2); } return; }
+  if(game.running){ game.t+=dt; if(game.t>=0&&G.dur&&game.t>=game.dur){ if(game.set<game.sets){ game.results.push(gameResult()); game.resting=true; game.restLeft=Math.max(3,settings.gameRest||30); audio.enter(); } else endGame(true); } }
   const live=game.running&&game.t>=0;
   if(live&&G.thr){ game.tot+=dt; const it=inTarget(p); if(it){ game.inT+=dt; game.goodT+=dt; } game.health=clamp(game.health+(it?0.9:-0.35)*dt,0,1); }
   if(game.id==="ballon") gBallon(dt,p,live); else if(game.id==="wall") drawWallS(dt,game); else if(game.id==="garden") drawGardenS(dt,game);
@@ -938,11 +952,11 @@ function gBallon(dt,p,live){ const maxP=curMax, top=50, bot=H-30, y=v=>bot-clamp
   const yt=settings.goal==="reach"?y(settings.hi):settings.goal==="above"?top:y(settings.lo), yb=settings.goal==="below"?bot:y(settings.lo);
   ctx.fillStyle="rgba(255,255,255,.2)"; ctx.fillRect(0,yt,W,yb-yt); ctx.strokeStyle="rgba(255,255,255,.7)"; ctx.setLineDash([8,8]); ctx.strokeRect(-2,yt,W+4,yb-yt); ctx.setLineDash([]);
   const bx=W*0.3, by=y(p);
-  if(live&&Math.random()<dt*2.4) game.stars.push({x:W+20,y:yt+Math.random()*Math.min(yb-yt,(bot-top)*0.25)+(settings.goal==="above"?(yb-yt)-Math.min(yb-yt,(bot-top)*0.25):0)});
+  if(live&&Math.random()<dt*[0,0.8,1.2,1.8][game.lvl||2]){ game.spawned=(game.spawned||0)+1; } if(live&&game._sp!==game.spawned){ game._sp=game.spawned; game.stars.push({x:W+20,y:yt+Math.random()*Math.min(yb-yt,(bot-top)*0.25)+(settings.goal==="above"?(yb-yt)-Math.min(yb-yt,(bot-top)*0.25):0)}); }
   game.stars.forEach(st=>{ st.x-=W*0.35*dt; if(!st.got&&Math.abs(st.x-bx)<28&&Math.abs(st.y-by)<36){ st.got=true; game.score++; audio.tone(1320,0.06,"sine",0.12); } if(!st.got) txt("★",st.x,st.y,30,"#fde047"); }); game.stars=game.stars.filter(st=>st.x>-30&&!st.got);
   ctx.strokeStyle="#555"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(bx,by+34); ctx.quadraticCurveTo(bx-8,by+60,bx,by+80); ctx.stroke();
   ctx.fillStyle=inTarget(p)?"#ff1f5a":"#ffb3c6"; ctx.beginPath(); ctx.ellipse(bx,by,26,34,0,0,7); ctx.fill(); ctx.fillStyle="rgba(255,255,255,.5)"; ctx.beginPath(); ctx.ellipse(bx-9,by-12,6,10,-.4,0,7); ctx.fill();
-  txt("★ "+game.score,24,40,26,"#fff","left"); }
+  ctx.fillStyle="rgba(11,18,32,.6)"; rr(14,16,250,50,12); ctx.fill(); txt("★ "+game.score+" attrapées / "+(game.spawned||0),26,41,24,"#fff","left"); if((game.sets||1)>1) txt("série "+game.set+" / "+game.sets,26,80,18,"#fff","left",700); }
 function gCibles(dt,p,live){ const maxP=110, top=60, bot=H-40, y=v=>bot-clamp(v,0,maxP)/maxP*(bot-top), w=Math.min(240,W*0.3), x=W/2-w/2, tol=[0,12,8,5][game.lvl];
   ctx.fillStyle="#0e1628"; rr(x,top,w,bot-top,18); ctx.fill();
   if(game.tg!=null){ const y1=y(game.tg+tol), y2=y(game.tg-tol); ctx.fillStyle="#38bdf833"; rr(x-40,y1,w+80,y2-y1,10); ctx.fill(); ctx.strokeStyle="#38bdf8"; ctx.lineWidth=3; ctx.stroke(); ctx.fillStyle="#38bdf8"; ctx.fillRect(x-40,y2+6,(w+80)*clamp(game.hold,0,1),8); }
@@ -1152,6 +1166,7 @@ function renderAside(){
     h+=`<button class="big ${game.running?"danger":"primary"}" id="btnGame">${game.running?"■ Arrêter":"▶ Jouer"}</button>`;
     h+=`<label>Difficulté</label><div class="seg" id="lvlSeg">${[1,2,3].map(l=>`<button data-l="${l}" class="${game.lvl===l?"on":""}">${["","Facile","Moyen","Difficile"][l]}</button>`).join("")}</div>`;
     if(G0.dur) h+=`<label>Durée : <b id="vgd">${game.dur}</b> s</label><input type="range" id="rgd" min="20" max="180" step="10" value="${game.dur}">`;
+    if(G0.dur) h+=`<div class="row"><div><label>Séries</label><input type="number" id="nGSets" min="1" max="10" value="${settings.gameSets||1}"></div><div><label>Repos entre séries (s)</label><input type="number" id="nGRest" min="3" max="600" value="${settings.gameRest||30}"></div></div>`;
     if(G0.thr) h+=`<p class="small muted">Seuil utilisé : ${settings.lo} % CMV (réglable avec −5 / +5).</p>`;
     h+=`<div class="card small"><b>Meilleurs scores${$("#patient").value?" de "+esc($("#patient").value):""}</b><br>${Object.keys(sc).length?Object.entries(sc).map(([k,v])=>`${GAMES[k]?GAMES[k].e+" "+GAMES[k].n:k} : <b>${esc(v.label)}</b>`).join("<br>"):"Pas encore de partie."}</div>`;
     h+=`<p class="small muted">${connected().some(s=>s.mvc)?"":"⚠ Sans calibration, les % sont relatifs au plus haut niveau vu : calibrez pour des scores comparables."}</p>`;
@@ -1176,6 +1191,8 @@ function bindAside(){
   on("btnCalGo","click",()=>{ audio.unlock(); cal.open(); });
   on("btnToSeries","click",()=>setMode("series"));
   on("btnGoRocket","click",()=>setMode("rocket"));
+  on("nGSets","change",e=>{ settings.gameSets=clamp(Math.round(+e.target.value||1),1,10); saveSettings(); });
+  on("nGRest","change",e=>{ settings.gameRest=clamp(Math.round(+e.target.value||30),3,600); saveSettings(); });
   document.querySelectorAll("#calTrSeg button").forEach(b=>b.onclick=()=>{ settings.calTrials=+b.dataset.t; saveSettings(); renderAside(); });
   document.querySelectorAll("#tmSeg button").forEach(b=>b.onclick=()=>{ settings.timedDur=+b.dataset.t; saveSettings(); renderAside(); });
   on("tmCustom","change",e=>{ settings.timedDur=clamp(Math.round(+e.target.value||30),5,600); saveSettings(); renderAside(); });
@@ -1216,9 +1233,9 @@ function bindAside(){
 let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true; clearArmed=perf(); toast("Touchez encore pour confirmer l'effacement."); return false; }
 /* ---------- Mode focus : pendant un exercice, l'écran entier pour le patient ---------- */
 let focusOn=false, runBarKey="";
-function updateFocus(){ const f=!!(series.running||timed.on||ami.running);
+function updateFocus(){ const f=!!(series.running||timed.on||ami.running||game.running||rocket.running);
   if(f!==focusOn){ focusOn=f; if(!f) curveFrozen.on=false; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
-  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView:timed.on?"t":"a"):"";
+  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView:timed.on?"t":game.running?"g":rocket.running?"r":"a"):"";
   if(key!==runBarKey){ runBarKey=key; renderRunBar(); } }
 function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("div"); b.id="runBar"; $("#stage").appendChild(b); }
   if(!focusOn){ b.style.display="none"; return; } b.style.display="flex"; let h="";
@@ -1228,7 +1245,7 @@ function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("d
   on("rbPause","click",()=>{ series.paused=!series.paused; runBarKey=""; });
   on("rbSkip","click",()=>{ series.tPhase=series.phaseDur; });
   on("rbFreeze","click",toggleFreeze);
-  on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); }); }
+  on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); else if(game.running) endGame(false); else if(rocket.running) stopRocket(false); }); }
 /* ---------- Travail chronométré en Jauge / Courbe ---------- */
 let timedOpen=false;
 const timed={on:false,phase:"",t:0,dur:30,rep:0,reps:1,rest:30,res:[]};
