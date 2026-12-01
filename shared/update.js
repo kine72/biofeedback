@@ -57,15 +57,19 @@
     });
   }
   /* Quitter : chaque appli peut définir window.bfQuit (arrêter l'exercice, libérer le capteur) */
-  function wait(p,ms){return Promise.race([Promise.resolve(p).catch(function(){}),new Promise(function(r){setTimeout(r,ms)})])}
+  function wait(p,ms){return Promise.race([Promise.resolve(p).then(function(){return true},function(){return false}),new Promise(function(r){setTimeout(function(){r(false)},ms)})])}
   function quit(){
     if(!confirm(typeof window.bfQuit==="function"?"Quitter l'appli ?\nL'exercice en cours est arrêté (ce qui est déjà mesuré est gardé), le capteur est libéré pour l'autre tablette et tout est enregistré.":"Quitter l'appli ?"))return;
     var bye=document.createElement("div");bye.id="bfBye";bye.innerHTML="<div>Fermeture…</div>";document.body.appendChild(bye);
     var hook=typeof window.bfQuit==="function";
-    wait(hook?window.bfQuit():null,4000).then(function(){return wait(window.BFStore&&window.BFStore.flush?window.BFStore.flush():null,4000)}).then(function(){
-      try{window.close()}catch(e){}
-      setTimeout(function(){bye.innerHTML="<div><div style='font-size:46px'>✓</div><b>"+(hook?"Capteur libéré, données enregistrées.":"Réglages enregistrés.")+"</b><br>Vous pouvez fermer l'appli : bouton carré d'Android, puis glisser l'appli vers le haut.<br><button id='bfBack'>Revenir à l'appli</button></div>";
-        document.getElementById("bfBack").onclick=function(){location.reload()}},400);
+    var hookOk=true;
+    wait(hook?window.bfQuit():null,4000).then(function(ok){hookOk=ok;return wait(window.BFStore&&window.BFStore.flush?window.BFStore.flush():null,4000)}).then(function(storeOk){
+      var saved=hookOk&&storeOk;
+      if(saved){try{window.close()}catch(e){}}
+      setTimeout(function(){
+        bye.innerHTML="<div><div style='font-size:46px'>"+(saved?"✓":"⚠")+"</div><b>"+(saved?(hook?"Capteur libéré, données enregistrées.":"Réglages enregistrés."):"Enregistrement non confirmé.")+"</b><br>"+(saved?"Vous pouvez fermer l'appli : bouton carré d'Android, puis glisser l'appli vers le haut.":"Gardez l'application ouverte et vérifiez la sauvegarde avant de quitter. Les dernières modifications ne sont pas garanties.")+"<br><button id='bfBack'>Revenir à l'appli</button></div>";
+        document.getElementById("bfBack").onclick=function(){location.reload()};
+      },400);
     });
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",place);else place();
