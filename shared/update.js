@@ -4,8 +4,8 @@
    ES5 volontairement. */
 (function(){
   var pathParts=location.pathname.split("/").filter(Boolean);
-  if(pathParts.length&&/^index\\.html$/i.test(pathParts[pathParts.length-1]))pathParts.pop();
-  var app=pathParts.length?pathParts[pathParts.length-1].replace(/\\.html$/i,""):"";
+  if(pathParts.length&&/^index\.html$/i.test(pathParts[pathParts.length-1]))pathParts.pop();
+  var app=pathParts.length?pathParts[pathParts.length-1].replace(/\.html$/i,""):"";
   var btn=null;
   function css(){
     var s=document.createElement("style");
