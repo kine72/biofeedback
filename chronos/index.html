@@ -324,7 +324,7 @@ $$('[data-mbpm]').forEach(b=>b.onclick=()=>metroSetBpm(b.dataset.mbpm));
 $("#metroTap").onclick=()=>{const t=performance.now();Metro.taps=Metro.taps.filter(x=>t-x<2500);Metro.taps.push(t);if(Metro.taps.length>=2){const gaps=Metro.taps.slice(1).map((x,i)=>x-Metro.taps[i]);const avg=gaps.reduce((a,x)=>a+x,0)/gaps.length;metroSetBpm(60000/avg)}if(Metro.taps.length>6)Metro.taps.shift();$("#metroTap").textContent=Metro.taps.length<2?"👆 Tap tempo ("+Metro.taps.length+")":"👆 Tap tempo · "+Metro.bpm+" BPM"};
 metroUI();
 /* arrêt propre si la page est quittée */
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&Metro.run){/* le métronome continue si le navigateur le permet */}});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&Metro.run){metroStop();$("#metroLabel").textContent="Arrêté : application en arrière-plan";}});\naddEventListener("pagehide",()=>{if(Metro.run)metroStop()});
 /* ================= CHRONOMÈTRE ================= */
 const SW={run:false,t0:0,acc:0,laps:[]};
 const swEl=()=>SW.acc+(SW.run?now()-SW.t0:0);
