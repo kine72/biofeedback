@@ -3,7 +3,9 @@
    - Au clic : vérifie la connexion, vide le cache de CETTE appli, désinstalle son service worker et recharge depuis le réseau.
    ES5 volontairement. */
 (function(){
-  var app=(location.pathname.split("/").filter(Boolean).slice(-2)[0]||"").replace(/\.html$/,"");
+  var pathParts=location.pathname.split("/").filter(Boolean);
+  if(pathParts.length&&/^index\\.html$/i.test(pathParts[pathParts.length-1]))pathParts.pop();
+  var app=pathParts.length?pathParts[pathParts.length-1].replace(/\\.html$/i,""):"";
   var btn=null;
   function css(){
     var s=document.createElement("style");
