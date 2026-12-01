@@ -125,7 +125,6 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
   <button data-v="vSession" class="on">Séance</button>
   <button data-v="vEval">Évaluation</button>
   <button data-v="vLive">Direct</button>
-  <button data-v="vGames">Jeux</button>
   <button data-v="vHistory">Historique</button>
   <button data-v="vProtocols">Protocoles</button>
   <button data-v="vSettings">⚙ Réglages</button>
@@ -160,9 +159,9 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
       </div>
       <h3>Affichage pendant l'exercice</h3>
       <div class="seg" id="sView">
-        <button data-m="big">🔢 Chiffre + jauge</button><button data-m="simple">▬ Barre simple</button><button data-m="curve">📈 Courbe</button><button data-m="gauge">▮ Jauge</button><button data-m="balloon">🎈 Ballon</button><button data-m="river">🛶 Rivière</button><button data-m="wall">🧱 Mur</button><button data-m="garden">🌱 Jardin</button>
+        <button data-m="big">🔢 Chiffre + jauge</button><button data-m="simple">▬ Barre simple</button><button data-m="curve">📈 Courbe</button><button data-m="gauge">▮ Jauge</button><button data-m="balloon">🎈 Ballon</button><button data-m="river">🛶 Rivière</button><button data-m="wall">🧱 Mur</button><button data-m="garden">🌱 Jardin</button><button data-m="car">🚗 Voiture</button><button data-m="stab">📏 Zone qui rétrécit</button><button data-m="sense">🙈 Sens de la force</button>
       </div>
-      <p class="small muted">Vous pourrez changer d'affichage pendant la séance.</p>
+      <p class="small muted">Vous pourrez changer d'affichage pendant la séance. Voiture : voie ± 2,5 % autour du seuil. Zone qui rétrécit : ± 5 % → ± 2 % sur chaque répétition. Sens de la force : chaque répétition en 3 tiers (avec, sans, puis retour du feedback) ; prévoir au moins 20 s de travail.</p>
       </details>
     </div>
     <div class="card">
@@ -199,6 +198,7 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 
 <!-- ÉVALUATION -->
 <section class="view" id="vEval">
+  <div class="card"><div class="row" style="align-items:center"><div style="flex:3"><b>🏆 Battre son record</b><div class="small muted">3 essais de force maximale avec la ligne du record à dépasser (référence choisie dans le menu ci-contre).</div></div><div style="flex:2"><select id="eRecRef"></select></div><button class="pri" id="eRecGo">Lancer</button></div></div>
   <div class="card">
     <div class="row">
       <div style="flex:2"><label>Zone / muscle</label><input id="eZone" list="zones" placeholder="ex. Quadriceps"></div>
@@ -360,7 +360,7 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
- join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=14";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=15";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>

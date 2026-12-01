@@ -254,7 +254,7 @@ function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSkip").s
 function hideSide(){const e=$("#rSide");e.style.display="none";e.innerHTML="";e.classList.remove("gate")}
 function openRunner(views){RUN.sMax=0;RUN.bigPk=0;RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;FX.fall=[];FX.drops=[];RUN.adjustable=false;RUN.info="";showAdj();RUN.active=true;RUN.aborted=false;RUN.trace=[];$("#runner").classList.add("on");hideSide();$("#rMsg").textContent="";
   $("#rView").innerHTML=`<select id="rViewSel" aria-label="Affichage">${views.map(v=>`<option value="${v[0]}" ${v[0]===RUN.view?"selected":""}>Affichage : ${v[1]}</option>`).join("")}</select>`;
-  $("#rViewSel").onchange=e=>{RUN.view=e.target.value;if(["big","simple","curve","gauge","balloon","river","wall","garden"].includes(RUN.view)){S().view=RUN.view;save()}};
+  $("#rViewSel").onchange=e=>{RUN.view=e.target.value;if(["big","simple","curve","gauge","balloon","river","wall","garden","car","stab","sense"].includes(RUN.view)){S().view=RUN.view;save()}warnShort()};
   $("#rView").style.display=views.length>1?"":"none";
   wakeLock(true);resizeCanvas();}
 function closeRunner(){RUN.active=false;RUN.phase="";$("#runner").classList.remove("on");$("#flash").style.display="none";wakeLock(false);for(const r of [...SIG.recs])SIG.recs.delete(r)}
@@ -301,8 +301,8 @@ function drawFrame(){
   R.curMax=scaleMax();while(R.trace.length&&R.trace[0][0]<t-12)R.trace.shift();
   CX.clearRect(0,0,CW,CH);
   const v=R.forceView||R.view;
-  {const bv=v==="big"||v==="simple"||v==="zero"||v==="ext";$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
-  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="zero")drawZero(f);else if(v==="ext"){if(RUN.ext)RUN.ext.draw(CX,CW,CH)}else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
+  {const bv=v==="big"||v==="simple"||v==="zero"||v==="ext"||REP_FB.includes(v);$("#rHud").style.display=bv?"none":"";$("#rTimer").style.visibility=bv?"hidden":"";$("#runner").classList.toggle("bigv",bv)}
+  if(v==="big")drawBig(p,f,ref);else if(v==="simple")drawSimple(p,f,ref);else if(v==="cmv")drawCmv(f);else if(v==="zero")drawZero(f);else if(v==="ext"){if(RUN.ext)RUN.ext.draw(CX,CW,CH)}else if(REP_FB.includes(v))drawRepFb(v);else if(v==="gauge")drawGauge(p);else if(v==="balloon")drawBalloon(p);else if(v==="river")drawCorridor(p,true);else if(v==="targets")drawTargets(p);else if(v==="reflex")drawReflex(p);else if(v==="wall")drawWall(p);else if(v==="garden")drawGarden(p);else drawCorridor(p,false);
   drawConfetti();
   // son hors zone
   if(R.phase==="work"&&R.target&&S().zoneSnd&&R.elapsed()>1.2&&R.pattern!=="explosif"){const inz=inZ(p,R.target(R.elapsed()));if(!inz&&FX.lastZone)beep(300,0.08,0.12);FX.lastZone=inz}
@@ -538,7 +538,7 @@ async function startSession(){
   {const pt0=patient();pt0.lastSetup={sid:sess.id,date:Date.now(),zone,side:sSide,protoId:SESS_BASE.id,params:JSON.parse(JSON.stringify(SESS_P)),view:S().view};save()}
   RUN.view=S().view;RUN.ref=0;RUN.tol=p.tol;RUN.intensity=p.intensity;RUN.target=null;RUN.demoMax=36;RUN.demoFatigue=1;
   RUN.fbMode=modeOf(p);RUN.proto={...p};RUN.sess=sess;
-  openRunner([["big","🔢 Chiffre + jauge"],["simple","▬ Barre simple"],["curve","📈 Courbe"],["gauge","▮ Jauge"],["balloon","🎈 Ballon"],["river","🛶 Rivière"],["wall","🧱 Mur"],["garden","🌱 Jardin"]]);
+  openRunner([["big","🔢 Chiffre + jauge"],["simple","▬ Barre simple"],["curve","📈 Courbe"],["gauge","▮ Jauge"],["balloon","🎈 Ballon"],["river","🛶 Rivière"],["wall","🧱 Mur"],["garden","🌱 Jardin"],["car","🚗 Voiture"],["stab","📏 Zone qui rétrécit"],["sense","🙈 Sens de la force"]]);warnShort();
   try{
     if($("#sEva").checked)sess.eva.pre=await askEva("Douleur AVANT l'exercice");
     if($("#sPre").checked){sess.pre=await runCMV("CMV de départ",last?last.peak:0,last?"Dernière":"",{gate:true});persistSess(sess)}
@@ -595,7 +595,7 @@ function drawZero(f){const ok=Math.abs(f)<(RUN.zeroThr||1);CX.textAlign="center"
 function cmvTable(trials,cv){const bi=trials.reduce((bi,t,i)=>t.peak>trials[bi].peak?i:bi,0);
   return `<table><tr><th>Essai</th><th>Pic (${uF()})</th><th>RFD 0-200</th></tr>${trials.map((t,i)=>`<tr style="${i===bi?"color:var(--ok);font-weight:700":""}"><td>${i+1}${i===bi?" ★":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td></tr>`).join("")}</table>${trials.length>1?`<div class="small muted">CV ${cv.toFixed(1)} %</div>`:""}`}
 async function runExercise(p,ref,sess){
-  RUN.forceView=null;RUN.ref=ref;RUN.tol=p.tol;RUN.fbMode=modeOf(p);RUN.pattern=p.pattern;RUN.work=p.work;RUN.proto={...p};RUN.sess=sess;
+  RUN.forceView=null;RUN.ref=ref;RUN.tol=p.tol;RUN.fbMode=modeOf(p);RUN.pattern=p.pattern;RUN.work=p.work;RUN.proto={...p};RUN.sess=sess;RUN.repFb=null;warnShort();
   setIntensity(p.intensity,true);RUN.adjustable=p.pattern!=="explosif";showAdj();
   RUN.tHist=[];FX.score=0;FX.stars=[];FX.fall=[];RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;
   RUN.goalTime=Math.max(10,p.sets*p.reps*Math.max(1,p.work-1)*0.85);
@@ -612,7 +612,7 @@ async function runExercise(p,ref,sess){
     await phase("work",p.work,{label:`Travail ${k}/${total}`,info:()=>(p.sets>1?`Série ${s+1}/${p.sets} · `:"")+exInfo()});
     recStop(rec);beep(523,0.25);
     const lg=RUN.intLog.slice();const tgtAt=tt=>{let I=lg[0][1];for(const e of lg)if(e[0]<=tt)I=e[1];return targetFn({...p,intensity:I})(tt)};
-    const a=analyzeRep(rec,tgtAt,RUN.ref,p.tol,p.pattern,p.work,RUN.fbMode);a.set=s+1;a.rep=r+1;a.intensity=RUN.intensity;a.ref=RUN.ref;a.trace=downsample(rec,20);sess.reps.push(a);persistSess(sess);
+    const a=analyzeRep(rec,tgtAt,RUN.ref,p.tol,p.pattern,p.work,RUN.fbMode);a.set=s+1;a.rep=r+1;a.intensity=RUN.intensity;a.ref=RUN.ref;if(RUN.repFb&&RUN.repFb.key===k+"|"+RUN.repFb.view){try{a.fb={vue:RUN.repFb.view,...RUN.repFb.result().metrics}}catch(e){}}a.trace=downsample(rec,20);sess.reps.push(a);persistSess(sess);
     const msg=p.pattern==="explosif"?(a.tReach!=null?`${Math.round(a.tReach*1000)} ms pour ${RUN.intensity} %`:`${RUN.intensity} % non atteint`):`${Math.round(a.inZone)} % ${word}`;
     showMsg(msg,2200,a.inZone>=70||a.tReach!=null?"#3ddc84":"#ffb020");
     const lastRep=r===p.reps-1,lastAll=lastRep&&s===p.sets-1;
@@ -754,7 +754,6 @@ const GAMES=[
  {id:"wall",e:"🧱",n:"Mur de briques",d:"Tenir au-dessus du seuil fait tomber les briques une à une. Abattre le mur avant la fin."},
  {id:"garden",e:"🌱",n:"Jardin",d:"La plante pousse tant que le patient tient au-dessus du seuil, et fane quand il décroche. Idéal pour les enfants."},
  {id:"tug",e:"🏆",n:"Battre son record",d:"3 essais de force maximale avec la ligne du record : le patient doit la dépasser."}];
-["car","rfd","stab","sense"].forEach(k=>{if(window.BFGames){const g=BFGames.INFO[k];GAMES.push({id:k,e:g.e,n:g.n,d:g.d,ext:1})}});
 function renderGames(){
   const zs=[...new Set(DB.sessions.filter(s=>s.pid===DB.current).map(s=>s.zone+"|"+s.side))];
   $("#gRef").innerHTML=`<option value="manual">Manuelle (ci-contre)</option>`+zs.map(k=>{const [z,sd]=k.split("|");const l=lastCmv(DB.current,z,sd);return l?`<option value="${esc(k)}">${esc(z)} ${sd!=="-"?sd:""} · ${fmtF(l.peak)} ${uF()}</option>`:""}).join("");
@@ -767,6 +766,13 @@ function renderGames(){
 $$("#gLvl button").forEach(b=>b.onclick=()=>{S().gameLvl=+b.dataset.l;save();renderGames()});
 function gameRef(){const v=$("#gRef").value;if(v==="manual")return +$("#gRefKg").value||30;const [z,sd]=v.split("|");return lastCmv(DB.current,z,sd)?.peak||30}
 /* Jeux communs (shared/games.js) : voiture, explosivité, zone qui rétrécit, sens de la force */
+/* Feedbacks par répétition issus de shared/games.js (voiture, zone qui rétrécit, sens de la force) */
+const REP_FB=["car","stab","sense"];
+function warnShort(){const v=RUN.view;if((v==="stab"||v==="sense")&&RUN.work&&RUN.work<20)toast(`⚠ ${v==="sense"?"Sens de la force":"Zone qui rétrécit"} : avec ${RUN.work} s de travail, chaque tiers est très court. Prévoir au moins 20 s.`,5000)}
+function drawRepFb(v){const R=RUN;
+  if(R.phase!=="work"||!window.BFGames){bigRest(R);return}
+  if(!R.repFb||R.repFb.key!==R.repK+"|"+v){const G=BFGames.create(v,{thr:R.intensity||70,amp:5,dur:R.work||R.dur,lvl:2,endW:2,word:"Tirez",beep:(f,d)=>beep(f,d),say});G.t=R.elapsed();G.key=R.repK+"|"+v;G.view=v;R.repFb=G}
+  if(!R.paused)R.repFb.tick(pRawIso());R.repFb.draw(CX,CW,CH)}
 function pRawIso(){const b=SIG.buf[SIG.buf.length-1];return b&&RUN.ref?(b[1]-SIG.offset)/RUN.ref*100:0}
 async function gameExt(id,ref,lvl,dur){const thr=clamp(+$("#gThr").value||70,10,100);
   const G=BFGames.create(id,{thr,amp:5,dur,lvl,endW:2,word:"Tirez",beep:(f,d)=>beep(f,d),say});
@@ -777,6 +783,8 @@ async function gameExt(id,ref,lvl,dur){const thr=clamp(+$("#gThr").value||70,10,
   const r=G.result();RUN.extMetrics=r.metrics;confetti();showMsg("",0);
   await waitChoice(`<b>${BFGames.INFO[id].e} ${BFGames.INFO[id].n}</b><br>${r.label}<div class="row" style="margin-top:10px"><button class="ok" onclick="RUN.choice('ok')">OK</button></div>`);
   RUN.ext=null;return{score:r.score,label:r.label,metrics:r.metrics}}
+function renderEvalRecord(){try{renderGames();$("#eRecRef").innerHTML=$("#gRef").innerHTML;$("#eRecRef").selectedIndex=$("#gRef").selectedIndex}catch(e){}}
+$("#eRecGo").onclick=()=>{renderGames();$("#gRef").value=$("#eRecRef").value;startGame("tug")};
 async function startGame(id){
   if(DEV.mode==="off"){toast("Connectez le Progressor (ou activez le mode démo)");return}
   const lvl=S().gameLvl,dur=clamp(+$("#gDur").value||60,10,600),ref=gameRef();
@@ -1015,7 +1023,7 @@ $("#stBattery").onclick=()=>{if(DEV.mode!=="ble"){toast("Progressor non connect�
 
 /* ============ Navigation / init ============ */
 function go(v){$$(".view").forEach(e=>e.classList.toggle("on",e.id===v));$$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  if(v==="vHistory")renderHistory();if(v==="vProtocols")renderProtocols();if(v==="vGames")renderGames();if(v==="vSettings")renderSettings();if(v==="vSession")renderSessionSetup();if(v==="vLive")setTimeout(sizeLive,30);if(v==="vEval"){renderEval();setTimeout(sizeEval,30)}scrollTo(0,0)}
+  if(v==="vHistory")renderHistory();if(v==="vProtocols")renderProtocols();if(v==="vGames")renderGames();if(v==="vSettings")renderSettings();if(v==="vSession")renderSessionSetup();if(v==="vLive")setTimeout(sizeLive,30);if(v==="vEval"){renderEval();renderEvalRecord();setTimeout(sizeEval,30)}scrollTo(0,0)}
 $$("#nav button").forEach(b=>b.onclick=()=>go(b.dataset.v));
 $("#btnConnect").onclick=()=>{if(DEV.mode==="off"){if(S().demo)startDemo();else if(DEV.released||DEV.dev)reconnectLast();else connectBLE()}else disconnect()};
 $("#btnTare").onclick=tare;
