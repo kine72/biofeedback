@@ -1026,7 +1026,10 @@ async function buildEvalPdf(e,detail){await loadJsPDF();const {jsPDF}=window.jsp
     d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Indices de forme : à interpréter avec la clinique (douleur, appréhension, consigne, installation)."),15,y);d.setTextColor(0);d.setFontSize(10.5);y+=7}
   else{const nt=items.filter(it=>it.notes).map(it=>`${it.zone} : ${it.notes}`);if(nt.length){await need(8+nt.length*5);d.setFont("helvetica","bold");d.text("Notes par mouvement",15,y);y+=5;d.setFont("helvetica","normal");nt.forEach(n=>{const l=d.splitTextToSize(clean(n),180);d.text(l,15,y);y+=l.length*5})}y+=3}
   if(e.notes){const ln=d.splitTextToSize(clean(e.notes),180);await need(8+ln.length*5);d.setFont("helvetica","bold");d.text("Notes",15,y);y+=5;d.setFont("helvetica","normal");d.text(ln,15,y);y+=ln.length*5}
-  foot();return d.output("blob")}
+  foot();
+  const pages=d.getNumberOfPages();
+  for(let page=1;page<=pages;page++){d.setPage(page);d.setFontSize(8);d.setTextColor(140);d.text("Page "+page+" / "+pages,195,290,{align:"right"});}
+  d.setTextColor(0);return d.output("blob")}
 async function shareEvalPdf(id,dl){const e=DB.evals.find(x=>x.id===id);if(!e)return;try{const pt=DB.patients.find(p=>p.id===e.pid)||{name:"patient"};
   const blob=await buildEvalPdf(e,evPdfDetail);const name=`Evaluation_${(pt.name||"patient").replace(/[^\w\-]+/g,"_")}_${new Date(e.date).toISOString().slice(0,10)}.pdf`;const file=new File([blob],name,{type:"application/pdf"});
   if(!dl&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:"Évaluation de force",text:`Évaluation de force isométrique - ${pt.name}`});}

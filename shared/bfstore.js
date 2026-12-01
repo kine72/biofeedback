@@ -12,7 +12,7 @@
   const mem = new Map();
   const dirtyIdb = new Set();
   const written = new Map();          // chemin -> empreinte du dernier contenu écrit
-  let idbTimer = null, fsTimer = null, flushing = false, again = false;
+  let idbTimer = null, fsTimer = null, flushing = false, again = false, idbFlushPromise = null;
   const st = { supported: "showDirectoryPicker" in window, handle: null, sub: null, perm: "none", lastSync: 0, lastErr: "", emptyAtBoot: false, hold: false, busy: false };
 
   /* ---------- IndexedDB ---------- */
@@ -39,9 +39,28 @@
   }
   function scheduleIdb() { clearTimeout(idbTimer); idbTimer = setTimeout(flushIdb, 60); }
   async function flushIdb() {
-    if (!idb || !dirtyIdb.size) return; const keys = [...dirtyIdb]; dirtyIdb.clear();
-    try { await req(KV, "readwrite", s => { keys.forEach(k => mem.has(k) ? s.put(mem.get(k), APP + ":" + k) : s.delete(APP + ":" + k)); }); }
-    catch (e) { keys.forEach(k => dirtyIdb.add(k)); console.warn("IDB", e); }
+    if (!idb) return false;
+    if (idbFlushPromise) {
+      const ok = await idbFlushPromise;
+      if (!ok) return false;
+      return dirtyIdb.size ? flushIdb() : true;
+    }
+    if (!dirtyIdb.size) return true;
+    const keys = [...dirtyIdb]; dirtyIdb.clear();
+    idbFlushPromise = (async () => {
+      try {
+        await req(KV, "readwrite", s => { keys.forEach(k => mem.has(k) ? s.put(mem.get(k), APP + ":" + k) : s.delete(APP + ":" + k)); });
+        return true;
+      } catch (e) {
+        keys.forEach(k => dirtyIdb.add(k));
+        console.warn("IDB", e);
+        return false;
+      }
+    })();
+    const ok = await idbFlushPromise;
+    idbFlushPromise = null;
+    if (!ok) return false;
+    return dirtyIdb.size ? flushIdb() : true;
   }
 
   /* ---------- interface type localStorage ---------- */
@@ -53,7 +72,15 @@
     get length() { return mem.size; },
     clear: () => { [...mem.keys()].forEach(k => BFStore.removeItem(k)); },
     /* écriture immédiate (bouton Quitter) */
-    flush: async () => { clearTimeout(idbTimer); await flushIdb(); if (st.perm === "granted") { clearTimeout(fsTimer); await flushFs(); } }
+    flush: async () => {
+      clearTimeout(idbTimer);
+      if (!(await flushIdb())) throw new Error("Enregistrement IndexedDB impossible : conservez une sauvegarde avant de quitter.");
+      if (st.perm === "granted") {
+        clearTimeout(fsTimer);
+        if (!(await flushFs())) throw new Error("Copie dans le dossier Biofeedback non confirmée.");
+      }
+      return true;
+    }
   };
 
   /* ---------- dossier ---------- */
@@ -81,7 +108,9 @@
 
   function scheduleFs(delay = 1500) { if (st.perm !== "granted") return; clearTimeout(fsTimer); fsTimer = setTimeout(flushFs, delay); }
   async function flushFs() {
-    if (st.perm !== "granted" || st.hold) return; if (flushing) { again = true; return; } flushing = true;
+    if (st.perm !== "granted" || st.hold) return true;
+    if (flushing) { again = true; return false; }
+    flushing = true;
     try {
       const dir = await appDir(true); const rest = {};
       for (const [k, v] of mem) {
@@ -101,7 +130,8 @@
       const txt = JSON.stringify(rest);
       await writeText(dir, "reglages.json", txt, "reglages");
       st.lastSync = Date.now(); st.lastErr = "";
-    } catch (e) { st.lastErr = e.message || String(e); console.warn("Dossier", e); showErr(); }
+      return true;
+    } catch (e) { st.lastErr = e.message || String(e); console.warn("Dossier", e); showErr(); return false; }
     finally { flushing = false; renderCards(); if (again) { again = false; scheduleFs(300); } }
   }
   async function folderHasData() { try { const d = await appDir(false); return d ? !!(await readText(d, "reglages.json")) : false; } catch (e) { return false; } }
@@ -228,10 +258,11 @@
       console.warn("bfstore : repli localStorage", e);
       for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!CFG.lsMatch || CFG.lsMatch(k)) mem.set(k, localStorage.getItem(k)); }
       BFStore.setItem = (k, v) => { mem.set(k, String(v)); try { localStorage.setItem(k, v); } catch (e2) { throw e2; } };
+      BFStore.flush = async () => true; // localStorage writes are synchronous in this fallback
       setTimeout(() => { try { window.bfDiagShow && window.bfDiagShow("⚠ Mode secours : la base de l'appli ne répond pas (" + e.message + "). Les données enregistrées ne sont pas affichées et rien n'est écrit dedans."); } catch (_) {} }, 1500);
     }
     if (window.__bootLate) return; window.BFStore = BFStore;
-    addEventListener("visibilitychange", () => { if (document.hidden) { flushIdb(); if (st.perm === "granted") flushFs(); } });
+    addEventListener("visibilitychange", () => { if (document.hidden) { BFStore.flush().catch(e => { st.lastErr = e.message || String(e); console.warn("Sauvegarde avant arrière-plan", e); }); } });
     addEventListener("pagehide", () => { flushIdb(); });
     setTimeout(async () => {
       if (!st.supported) return;
@@ -242,7 +273,12 @@
   }
 
   window.BF = {
-    version: "10", boot, renderCard, pick, grant, flush: () => Promise.all([flushIdb(), st.perm === "granted" ? flushFs() : null]),
+    version: "11", boot, renderCard, pick, grant,
+    flush: async () => {
+      const idbOk = await flushIdb();
+      const folderOk = st.perm === "granted" ? await flushFs() : true;
+      return { idb: idbOk, folder: folderOk, ok: idbOk && folderOk };
+    },
     ok: () => st.perm === "granted" && !st.lastErr, status: () => ({ ...st, handle: !!st.handle }), loadFromFolder
   };
 })();

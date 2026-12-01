@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="../shared/brand.css?v=10">
 <script src="../shared/diag.js?v=10"></script>
-<script src="../shared/update.js?v=2"></script>
+<script src="../shared/update.js?v=3"></script>
 <link rel="icon" href="icon-192.png">
 <title>Isofeed — Tindeq Progressor</title>
 <style>
@@ -360,7 +360,7 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 
 <script src="../shared/brand.js?v=10"></script>
 <script src="../shared/games.js?v=1"></script>
-<script src="../shared/bfstore.js?v=11"></script>
+<script src="../shared/bfstore.js?v=12"></script>
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
