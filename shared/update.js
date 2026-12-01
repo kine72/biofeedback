@@ -63,7 +63,7 @@
     var bye=document.createElement("div");bye.id="bfBye";bye.innerHTML="<div>Fermeture…</div>";document.body.appendChild(bye);
     var hook=typeof window.bfQuit==="function";
     var hookOk=true;
-    wait(hook?window.bfQuit():null,4000).then(function(ok){hookOk=ok;return wait(window.BFStore&&window.BFStore.flush?window.BFStore.flush():null,4000)}).then(function(storeOk){
+    wait(Promise.resolve().then(function(){return hook?window.bfQuit():null}),4000).then(function(ok){hookOk=ok;return wait(Promise.resolve().then(function(){return window.BFStore&&window.BFStore.flush?window.BFStore.flush():null}),4000)}).then(function(storeOk){
       var saved=hookOk&&storeOk;
       if(saved){try{window.close()}catch(e){}}
       setTimeout(function(){
