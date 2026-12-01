@@ -239,6 +239,7 @@ function evalExport(){
 }
 $("#stage").addEventListener("pointerdown",evalTouch,{passive:false});
 $("#evalGo").onclick=evalStart;$("#evalCsv").onclick=evalExport;
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&E.on)evalFinish(true)});
 $("#go").onclick=start;$("#stopBtn").onclick=()=>E.on?evalFinish(true):stop(false);$("#again").onclick=()=>lastMode==="eval"?evalStart():start();$("#close").onclick=()=>$("#end").classList.remove("on");
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&R.on)stop(false)});
 render();
