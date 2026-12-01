@@ -262,7 +262,7 @@
       setTimeout(() => { try { window.bfDiagShow && window.bfDiagShow("⚠ Mode secours : la base de l'appli ne répond pas (" + e.message + "). Les données enregistrées ne sont pas affichées et rien n'est écrit dedans."); } catch (_) {} }, 1500);
     }
     if (window.__bootLate) return; window.BFStore = BFStore;
-    addEventListener("visibilitychange", () => { if (document.hidden) { flushIdb(); if (st.perm === "granted") flushFs(); } });
+    addEventListener("visibilitychange", () => { if (document.hidden) { BFStore.flush().catch(e => { st.lastErr = e.message || String(e); console.warn("Sauvegarde avant arrière-plan", e); }); } });
     addEventListener("pagehide", () => { flushIdb(); });
     setTimeout(async () => {
       if (!st.supported) return;
