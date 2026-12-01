@@ -141,7 +141,8 @@ const key=s=>s.t+":"+s.v;
 function arrowSvg(dir){return `<svg viewBox="-50 -50 100 100"><g transform="rotate(${ANG[dir]})"><path d="M0,-44 L30,-8 L12,-8 L12,42 L-12,42 L-12,-8 L-30,-8 Z" fill="#fff"/></g></svg>`}
 
 /* ---- déroulé ---- */
-const R={on:false,count:0,t0:0,timer:null,last:null,stats:{}};\nlet lastMode="random";
+const R={on:false,count:0,t0:0,timer:null,last:null,stats:{}};
+let lastMode="random";
 let WL=null;
 async function start(){if(E.on)return;lastMode="random";const p=pool();if(!p.length){alert("Choisissez au moins un type de stimulus.");return}
   try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}
@@ -232,7 +233,7 @@ function evalFinish(interrupted=false){
 function evalExport(){
   if(!E.results.length)return;
   const rows=[["essai","statut","temps_reaction_ms"],...E.results.map(x=>[x.trial,x.status,x.rt==null?"":Math.round(x.rt)])];
-  const csv="\\uFEFF"+rows.map(r=>r.join(";")).join("\\r\\n");
+  const csv="\uFEFF"+rows.map(r=>r.join(";")).join("\r\n");
   const u=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=u;a.download="evaluation_reaction_tactile_"+new Date().toISOString().slice(0,10)+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
 }
