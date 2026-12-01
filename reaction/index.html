@@ -74,13 +74,18 @@ h3{margin:0 0 8px;font-size:15px;color:var(--ac)}
     <label class="sw"><input type="checkbox" id="noRep"> Jamais deux fois le même stimulus d'affilée</label>
     <label class="sw"><input type="checkbox" id="numOnCol"> Chiffres et flèches affichés sur fond de couleur (au hasard)</label>
   </div>
+  <div class="card"><h3>Évaluation du temps de réaction tactile</h3>
+    <p class="small muted">Un signal apparaît après un délai aléatoire. Touchez l'écran dès qu'il apparaît. Les anticipations et les réponses manquées sont comptabilisées séparément.</p>
+    <div class="row"><div><label for="evalTrials">Nombre d'essais</label><input type="number" id="evalTrials" min="5" max="60" step="1" value="20"></div><div style="display:flex;align-items:end"><button class="pri" id="evalGo" style="width:100%;min-height:48px">▶ Lancer l'évaluation</button></div></div>
+    <p class="small muted">Mesure tactile simple, influencée par l'écran et le matériel. Elle ne constitue pas un test diagnostique.</p>
+  </div>
 </main>
 <button class="pri" id="go">▶ Démarrer</button>
 <div id="stage"><div id="stim"></div></div>
 <div id="hud"></div>
 <button id="stopBtn">■ Stop</button>
 <div id="end"><div class="card" style="max-width:420px;width:100%;text-align:center"><h3 style="font-size:22px">Terminé</h3><p id="endTxt"></p>
-  <div class="row"><button id="again" class="pri">↻ Recommencer</button><button id="close">Réglages</button></div></div></div>
+  <div class="row"><button id="again" class="pri">↻ Recommencer</button><button id="evalCsv" style="display:none">Exporter CSV</button><button id="close">Réglages</button></div></div></div>
 <script>
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -136,9 +141,9 @@ const key=s=>s.t+":"+s.v;
 function arrowSvg(dir){return `<svg viewBox="-50 -50 100 100"><g transform="rotate(${ANG[dir]})"><path d="M0,-44 L30,-8 L12,-8 L12,42 L-12,42 L-12,-8 L-30,-8 Z" fill="#fff"/></g></svg>`}
 
 /* ---- déroulé ---- */
-const R={on:false,count:0,t0:0,timer:null,last:null,stats:{}};
+const R={on:false,count:0,t0:0,timer:null,last:null,stats:{}};\nlet lastMode="random";
 let WL=null;
-async function start(){const p=pool();if(!p.length){alert("Choisissez au moins un type de stimulus.");return}
+async function start(){if(E.on)return;lastMode="random";const p=pool();if(!p.length){alert("Choisissez au moins un type de stimulus.");return}
   try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}
   try{await document.documentElement.requestFullscreen?.()}catch(e){}
   try{WL=await navigator.wakeLock?.request("screen")}catch(e){}
@@ -167,7 +172,73 @@ function stop(done){R.on=false;clearTimeout(R.timer);$("#stage").classList.remov
   const el=R.t0?((performance.now()-R.t0)/1000):0;
   $("#endTxt").innerHTML=`${R.count} stimuli en ${Math.round(el)} s${done?"":" (arrêté)"}<br><span class="small muted">${Object.entries(R.stats).map(([k,v])=>k.split(":")[1]+" ×"+v).join(" · ")}</span>`;
   $("#end").classList.add("on")}
-$("#go").onclick=start;$("#stopBtn").onclick=()=>stop(false);$("#again").onclick=start;$("#close").onclick=()=>$("#end").classList.remove("on");
+const E={on:false,trial:0,total:20,results:[],phase:"idle",timer:null,targetAt:0};
+function evalStart(){
+  if(R.on||E.on)return;
+  lastMode="eval";E.on=true;E.trial=0;E.results=[];E.phase="idle";E.targetAt=0;
+  E.total=Math.max(5,Math.min(60,Math.round(Number($("#evalTrials").value)||20)));
+  $("#evalTrials").value=E.total;$("#end").classList.remove("on");$("#stage").classList.add("on");
+  $("#hud").style.display="block";$("#stopBtn").style.display="block";$("#evalCsv").style.display="none";
+  try{document.documentElement.requestFullscreen?.()}catch(e){}
+  try{WL&&WL.release()}catch(e){};WL=null;
+  try{navigator.wakeLock?.request("screen").then(w=>{if(E.on)WL=w;else w.release()}).catch(()=>{})}catch(e){}
+  evalNext();
+}
+function evalNext(){
+  if(!E.on)return;
+  if(E.trial>=E.total){evalFinish();return}
+  E.trial++;E.phase="wait";E.targetAt=0;
+  show('<span style="font-size:clamp(28px,8vw,64px);color:#e8eef4">PRÊT ?</span><p style="font-size:18px;color:#94A3B8">Attendez le signal…</p>',"#101827");
+  $("#hud").textContent="Essai "+E.trial+" / "+E.total+" · Attendez";
+  E.timer=setTimeout(()=>{
+    if(!E.on)return;
+    E.phase="target";show('<span style="font-size:clamp(36px,10vw,76px);color:#06251b">TOUCHEZ !</span>',"#22c55e");
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(E.on&&E.phase==="target")E.targetAt=performance.now()}));
+    E.timer=setTimeout(()=>{if(E.on&&E.phase==="target"){E.results.push({trial:E.trial,rt:null,status:"omission"});evalAdvance("Pas de réponse");}},2500);
+  },1200+Math.random()*2300);
+}
+function evalAdvance(label){
+  clearTimeout(E.timer);E.phase="feedback";
+  $("#hud").textContent="Essai "+E.trial+" / "+E.total+" · "+label;
+  E.timer=setTimeout(evalNext,550);
+}
+function evalTouch(ev){
+  if(!E.on)return;
+  ev.preventDefault();
+  if(E.phase==="wait"){
+    E.results.push({trial:E.trial,rt:null,status:"anticipation"});
+    evalAdvance("Anticipation");
+  }else if(E.phase==="target"&&E.targetAt){
+    const rt=Math.max(0,performance.now()-E.targetAt);
+    E.results.push({trial:E.trial,rt,status:"réponse"});
+    evalAdvance(Math.round(rt)+" ms");
+  }
+}
+function evalFinish(interrupted=false){
+  if(!E.on)return;
+  clearTimeout(E.timer);E.on=false;E.phase="idle";
+  $("#stage").classList.remove("on");$("#hud").style.display="none";$("#stopBtn").style.display="none";
+  try{WL&&WL.release()}catch(e){}WL=null;
+  try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}
+  const vals=E.results.filter(x=>x.status==="réponse").map(x=>x.rt).sort((a,b)=>a-b);
+  const mean=vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:0;
+  const median=vals.length?(vals.length%2?vals[(vals.length-1)/2]:(vals[vals.length/2-1]+vals[vals.length/2])/2):0;
+  const sd=vals.length>1?Math.sqrt(vals.reduce((a,x)=>a+(x-mean)**2,0)/(vals.length-1)):0;
+  const fast=vals.length?vals[0]:0,slow=vals.length?vals[vals.length-1]:0;
+  const ant=E.results.filter(x=>x.status==="anticipation").length,miss=E.results.filter(x=>x.status==="omission").length;
+  $("#endTxt").innerHTML=`<b>Évaluation du temps de réaction tactile ${interrupted?"(interrompue)":""}</b><br>Réponses valides : ${vals.length} / ${E.total}<br>Temps moyen : <b>${vals.length?Math.round(mean)+" ms":"—"}</b><br>Médiane : <b>${vals.length?Math.round(median)+" ms":"—"}</b><br>Écart-type : ${vals.length>1?Math.round(sd)+" ms":"—"}<br>Plus rapide : ${vals.length?Math.round(fast)+" ms":"—"} · Plus lent : ${vals.length?Math.round(slow)+" ms":"—"}<br>Anticipations : ${ant} · Absences de réponse : ${miss}<br><span class="small muted">Résultats descriptifs, non diagnostiques. Mesure influencée par l'écran tactile et le matériel.</span>`;
+  $("#evalCsv").style.display=E.results.length?"":"none";$("#end").classList.add("on");
+}
+function evalExport(){
+  if(!E.results.length)return;
+  const rows=[["essai","statut","temps_reaction_ms"],...E.results.map(x=>[x.trial,x.status,x.rt==null?"":Math.round(x.rt)])];
+  const csv="\\uFEFF"+rows.map(r=>r.join(";")).join("\\r\\n");
+  const u=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");a.href=u;a.download="evaluation_reaction_tactile_"+new Date().toISOString().slice(0,10)+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+$("#stage").addEventListener("pointerdown",evalTouch,{passive:false});
+$("#evalGo").onclick=evalStart;$("#evalCsv").onclick=evalExport;
+$("#go").onclick=start;$("#stopBtn").onclick=()=>E.on?evalFinish(true):stop(false);$("#again").onclick=()=>lastMode==="eval"?evalStart():start();$("#close").onclick=()=>$("#end").classList.remove("on");
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&R.on)stop(false)});
 render();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
