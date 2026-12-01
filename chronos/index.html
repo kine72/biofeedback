@@ -307,7 +307,7 @@ Metro.bpm=clamp(+metroSaved.bpm||60,30,240);Metro.beats=clamp(+metroSaved.beats|
 function metroSave(){LS.set("metronome",{bpm:Metro.bpm,beats:Metro.beats,volume:Metro.volume})}
 function metroUI(){ $("#metroBeat").textContent=Metro.bpm;$("#metroNumber").value=Metro.bpm;$("#metroRange").value=Metro.bpm;$("#metroSignature").value=Metro.beats;$("#metroVolume").value=Math.round(Metro.volume*100);
   $("#metroDots").innerHTML=Array.from({length:Metro.beats},(_,i)=>'<span data-beat="'+i+'" style="width:18px;height:18px;border-radius:50%;background:var(--bg3);border:2px solid var(--line);transition:transform .08s,background .08s"></span>').join("");
-  $('[data-mbpm]').forEach(b=>b.classList.toggle("on",+b.dataset.mBpm===Metro.bpm));
+  $('[data-mbpm]').forEach(b=>b.classList.toggle("on",+b.dataset.mbpm===Metro.bpm));
 }
 function metroSetBpm(v){Metro.bpm=clamp(Math.round(+v||60),30,240);metroUI();metroSave()}
 function metroPulse(at,beat){const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();const accent=beat===0;o.type="sine";o.frequency.setValueAtTime(accent?1320:880,at);const vol=Metro.volume*(accent?0.34:0.22);g.gain.setValueAtTime(0.0001,at);g.gain.exponentialRampToValueAtTime(Math.max(0.0002,vol),at+0.004);g.gain.exponentialRampToValueAtTime(0.0001,at+0.075);o.connect(g).connect(c.destination);o.start(at);o.stop(at+0.09)}
@@ -320,7 +320,7 @@ $("#metroMinus").onclick=()=>metroSetBpm(Metro.bpm-1);$("#metroPlus").onclick=()
 $("#metroRange").oninput=e=>metroSetBpm(e.target.value);$("#metroNumber").onchange=e=>metroSetBpm(e.target.value);
 $("#metroSignature").onchange=e=>{Metro.beats=clamp(+e.target.value,2,6);Metro.beat=0;metroUI();metroSave()};
 $("#metroVolume").oninput=e=>{Metro.volume=clamp(+e.target.value/100,0,1);metroSave()};
-$('[data-mbpm]').forEach(b=>b.onclick=()=>metroSetBpm(b.dataset.mBpm));
+$('[data-mbpm]').forEach(b=>b.onclick=()=>metroSetBpm(b.dataset.mbpm));
 $("#metroTap").onclick=()=>{const t=performance.now();Metro.taps=Metro.taps.filter(x=>t-x<2500);Metro.taps.push(t);if(Metro.taps.length>=2){const gaps=Metro.taps.slice(1).map((x,i)=>x-Metro.taps[i]);const avg=gaps.reduce((a,x)=>a+x,0)/gaps.length;metroSetBpm(60000/avg)}if(Metro.taps.length>6)Metro.taps.shift();$("#metroTap").textContent=Metro.taps.length<2?"👆 Tap tempo ("+Metro.taps.length+")":"👆 Tap tempo · "+Metro.bpm+" BPM"};
 metroUI();
 /* arrêt propre si la page est quittée */
