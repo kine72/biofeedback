@@ -1419,7 +1419,7 @@ async function buildBilanPdf(){
   await loadJsPDF(); const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"});
   const C=t=>String(t??"").replace(/[–—]/g,"-").replace(/[→]/g,"->").replace(/[^\x20-\xFF]/g,"");
   let y=window.BRAND?await BRAND.pdfHeader(d):16; const pat=$("#patient").value||"";
-  const np=need=>{ if(y+need>282){ d.addPage(); y=16; } };
+  const np=need=>{ if(y+need>282){ d.addPage(); y=16; d.setFont("helvetica","normal"); d.setFontSize(8); d.setTextColor(145); d.text("Bilan de séance EMG · suite",15,10); d.setDrawColor(220); d.line(15,12,195,12); d.setTextColor(0); y=19; } };
   d.setFont("helvetica","bold"); d.setFontSize(15); d.text("Bilan de séance EMG",15,y); y+=6;
   d.setFont("helvetica","normal"); d.setFontSize(10.5); d.text(C((pat?pat+" · ":"")+new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})),15,y); y+=8;
   const acts=recorder.activities.filter(a=>!pat||!a.patient||a.patient===pat);
@@ -1439,8 +1439,13 @@ async function buildBilanPdf(){
     if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1),c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]); np(6); d.text(C("Activation maximale (% du départ) : "+pts.map(q=>q[0]+" "+Math.round(q[1])+" %").join(" -> ")),15,y); y+=5; }
     y+=4;
   }
-  d.setFontSize(8); d.setTextColor(140); d.text(C((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Myofeed · muscleBAN"),15,290);
-  return d.output("blob");
+  const footer=C((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Myofeed · muscleBAN");
+  const pages=d.getNumberOfPages();
+  for(let page=1;page<=pages;page++){
+    d.setPage(page);d.setFont("helvetica","normal");d.setFontSize(8);d.setTextColor(140);
+    d.text(footer,15,290);d.text("Page "+page+" / "+pages,195,290,{align:"right"});
+  }
+  d.setTextColor(0);return d.output("blob");
 }
 async function shareBilanPdf(){ try{ const blob=await buildBilanPdf(); const pat=($("#patient").value||"patient").replace(/[^\w\-]+/g,"_"); const name="Bilan_EMG_"+pat+"_"+new Date().toISOString().slice(0,10)+".pdf"; const file=new File([blob],name,{type:"application/pdf"});
   if(navigator.canShare&&navigator.canShare({files:[file]})) await navigator.share({files:[file],title:"Bilan EMG",text:"Bilan de séance EMG"});
