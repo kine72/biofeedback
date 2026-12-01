@@ -836,7 +836,7 @@ async function gameReflex(ref,lvl){const G1=RUN.gs={results:[],msg:""};const thr
 
 
 /* ============ Évaluation (test ouvert) ============ */
-const EV={side:"G",aff:"-",trials:{G:[],D:[]},rec:null,tStart:0,livePk:0};
+const EV={side:"G",aff:"-",trials:{G:[],D:[]},items:[],rec:null,tStart:0,livePk:0};
 const EC=$("#eCanvas"),EX=EC.getContext("2d");let EW=0,EH=0;
 function sizeEval(){const r=EC.getBoundingClientRect();if(!r.width)return;const d=devicePixelRatio||1;EW=r.width;EH=r.height;EC.width=EW*d;EC.height=EH*d;EX.setTransform(d,0,0,d,0,0)}
 const TRC=["#4aa8ff","#ffb020","#3ddc84","#c77dff","#ff5a5f","#5ee6e6"];
@@ -902,33 +902,65 @@ function renderEvalLists(){const pt=patient(),bw=+pt.weight,lever=+$("#eLever").
   $("#eBw").innerHTML=bw?`Poids du patient : ${bw} kg (force relative calculée).`:`<span style="color:var(--warn)">⚠ Poids du patient non renseigné : touchez 👤 en haut pour l'ajouter (nécessaire pour la force relative).</span>`;}
 function evToggle(sd,i){EV.trials[sd][i].excluded=!EV.trials[sd][i].excluded;renderEvalLists();saveDraft()}
 function evDel(sd,i){if(!confirm("Supprimer cette prise ?"))return;EV.trials[sd].splice(i,1);renderEvalLists();saveDraft()}
-function saveDraft(){try{BFStore.setItem(KEY+"_evdraft",JSON.stringify({pid:DB.current,trials:EV.trials,zone:$("#eZone").value,mvt:$("#eMvt").value,lever:$("#eLever").value,aff:EV.aff,side:EV.side,notes:$("#eNotes").value}))}catch(e){}}
-function loadDraft(){try{const d=JSON.parse(BFStore.getItem(KEY+"_evdraft"));if(d&&d.pid===DB.current){EV.trials=d.trials;$("#eZone").value=d.zone||"";$("#eMvt").value=d.mvt||"";$("#eLever").value=d.lever||"";EV.aff=d.aff||"-";EV.side=d.side||"G";$("#eNotes").value=d.notes||""}else{EV.trials={G:[],D:[]};$("#eNotes").value=""}}catch(e){}}
+/* ---- Évaluation en série (01/12/2026) : plusieurs mouvements dans une même évaluation, un seul rapport ---- */
+const EVMVT=[["Épaule",["Abducteurs d'épaule","Fléchisseurs d'épaule","Extenseurs d'épaule","Rotateurs externes d'épaule","Rotateurs internes d'épaule"]],["Coude",["Fléchisseurs du coude","Extenseurs du coude"]],["Poignet / main",["Fléchisseurs du poignet","Extenseurs du poignet","Préhension","Fléchisseurs des doigts"]],["Hanche",["Fléchisseurs de hanche","Extenseurs de hanche","Abducteurs de hanche","Adducteurs de hanche","Rotateurs externes de hanche","Rotateurs internes de hanche"]],["Genou",["Quadriceps","Ischio-jambiers"]],["Cheville",["Triceps sural","Tibial antérieur","Éverseurs","Inverseurs"]],["Tronc",["Tirage dorsal"]]];
+const EVMVT_ALL=EVMVT.flatMap(g=>g[1]);
+$("#eZone").innerHTML=EVMVT.map(([g,a])=>`<optgroup label="${esc(g)}">${a.map(m=>`<option>${esc(m)}</option>`).join("")}</optgroup>`).join("")+`<option value="__autre">Autre… (saisie libre)</option>`;
+function evZone(){return $("#eZone").value==="__autre"?$("#eZoneOther").value.trim():$("#eZone").value}
+function setEvZone(z){z=z||"";if(!z||EVMVT_ALL.includes(z)){$("#eZone").value=z||EVMVT_ALL[0];$("#eZoneOther").value=""}else{$("#eZone").value="__autre";$("#eZoneOther").value=z}$("#eZoneOther").style.display=$("#eZone").value==="__autre"?"":"none"}
+$("#eZone").addEventListener("change",()=>{$("#eZoneOther").style.display=$("#eZone").value==="__autre"?"":"none";if($("#eZone").value==="__autre")$("#eZoneOther").focus();saveDraft()});
+$("#eZoneOther").addEventListener("input",()=>{saveDraft();renderEvItems()});
+// Une évaluation = { id, pid, date, weight, cons, notes, items:[{zone,mvt,lever,aff,trials,notes}] }. Les anciennes (un seul mouvement à plat) sont lues comme un item.
+function evItems(e){return e.items||[{zone:e.zone,mvt:e.mvt,lever:e.lever,aff:e.aff,trials:e.trials,notes:e.notes}]}
+function itLabel(it){return (it.zone||"Zone non précisée")+(it.mvt?" · "+it.mvt:"")}
+function curItem(){return{zone:evZone()||"Zone non précisée",mvt:$("#eMvt").value.trim(),lever:+$("#eLever").value||0,aff:EV.aff,trials:EV.trials,notes:$("#eNotes").value}}
+function hasTrials(t){return !!(t&&(t.G.length||t.D.length))}
+// Déficit = (sain − atteint) / sain ; sans côté atteint : écart faible / fort. Remplace le LSI.
+function evalSummary(it,bw){bw=+bw||0;const G1=evStats(it.trials.G,bw,it.lever),D1=evStats(it.trials.D,bw,it.lever);let def=null,defSide="",defLbl="";
+  if(G1&&D1){const g=G1.bestPk,d=D1.bestPk;if(it.aff==="G"){def=(d-g)/d*100;defSide="G";defLbl="Déficit G (atteint) / D (sain)"}else if(it.aff==="D"){def=(g-d)/g*100;defSide="D";defLbl="Déficit D (atteint) / G (sain)"}else{def=(Math.max(g,d)-Math.min(g,d))/Math.max(g,d)*100;defSide=g<d?"G":d<g?"D":"";defLbl="Écart côté faible / côté fort"}}
+  return{G:G1,D:D1,def,defSide,defLbl,ecart:it.aff!=="G"&&it.aff!=="D"}}
+function defTxt(s,html){if(s.def==null)return"—";const v=Math.abs(s.def).toFixed(0)+" %",w=s.ecart?"Écart "+(s.defSide?s.defSide+" ":"")+v:(s.def>=0?`${s.defSide} −${v}`:`${s.defSide} +${v}`);return html?`<span class="${s.def>=10?"delta-neg":"delta-pos"}">${w}</span>`:w}
+function saveDraft(){try{BFStore.setItem(KEY+"_evdraft",JSON.stringify({pid:DB.current,items:EV.items||[],trials:EV.trials,zone:evZone(),mvt:$("#eMvt").value,lever:$("#eLever").value,aff:EV.aff,side:EV.side,notes:$("#eNotes").value}))}catch(e){}}
+function loadDraft(){try{const d=JSON.parse(BFStore.getItem(KEY+"_evdraft"));if(d&&d.pid===DB.current){EV.items=d.items||[];EV.trials=d.trials||{G:[],D:[]};setEvZone(d.zone);$("#eMvt").value=d.mvt||"";$("#eLever").value=d.lever||"";EV.aff=d.aff||"-";EV.side=d.side||"G";$("#eNotes").value=d.notes||""}else{EV.items=[];EV.trials={G:[],D:[]};setEvZone("");$("#eNotes").value=""}}catch(e){EV.items=[]}}
 let evDraftPid=null;
-function renderEval(){if(evDraftPid!==DB.current){loadDraft();evDraftPid=DB.current}renderEvalLists();$("#eCons").innerHTML="🗣 <b>Consigne :</b> "+esc(S().cons||"");$("#eCons").style.display=S().cons?"":"none";renderEvalEvo();
+function renderEvItems(){const it=EV.items||[],bw=+(patient()||{}).weight||0;
+  $("#eItems").style.display=it.length?"":"none";
+  $("#eItems").innerHTML=`<div class="muted small" style="margin-bottom:6px">📋 Évaluation en cours : <b style="color:var(--tx)">${it.length} mesure${it.length>1?"s":""} ajoutée${it.length>1?"s":""}</b>. Touchez une mesure pour la rouvrir et la corriger, ✕ pour la retirer.</div><div class="evchips">${it.map((x,i)=>{const s=evalSummary(x,bw);return `<span class="evchip" onclick="evReopen(${i})">${esc(x.zone)} · G <b>${s.G?fmtF(s.G.bestPk):"—"}</b> / D <b>${s.D?fmtF(s.D.bestPk):"—"}</b> ${uF()} · ${defTxt(s,true)}<span class="x" onclick="event.stopPropagation();evRemove(${i})">✕</span></span>`}).join("")}<span class="evchip cur">➕ en cours : ${esc(evZone()||"…")}</span></div>`;
+  $("#eSave").textContent=it.length?`✔ Terminer et voir le rapport (${it.length+(hasTrials(EV.trials)?1:0)} mesures)`:"✔ Terminer et voir le rapport"}
+function evResetCurrent(){EV.reIdx=null;EV.trials={G:[],D:[]};EV.side="G";EV.livePk=0;$("#eNotes").value=""}
+function evAdd(silent){if(!hasTrials(EV.trials)){if(!silent)toast("Aucune prise pour ce mouvement");return false}
+  EV.items=EV.items||[];const cp=JSON.parse(JSON.stringify(curItem()));if(EV.reIdx!=null&&EV.reIdx<=EV.items.length)EV.items.splice(EV.reIdx,0,cp);else EV.items.push(cp);EV.reIdx=null;const z=evZone();evResetCurrent();
+  // passe au mouvement suivant de la liste ; position, bras de levier et côté atteint sont gardés
+  const k=EVMVT_ALL.indexOf(z);if(k>=0&&k<EVMVT_ALL.length-1&&!silent)setEvZone(EVMVT_ALL[k+1]);
+  saveDraft();renderEvalLists();renderEvItems();if(!silent)toast(`Mesure ajoutée : ${z}. Choisissez le mouvement suivant.`);return true}
+function evReopen(i){if(EV.rec)return;if(hasTrials(EV.trials)&&!confirm("La mesure en cours sera d'abord ajoutée à l'évaluation. Continuer ?"))return;if(hasTrials(EV.trials))evAdd(true);
+  const x=EV.items.splice(i,1)[0];EV.reIdx=i;EV.trials=x.trials;setEvZone(x.zone);$("#eMvt").value=x.mvt||"";$("#eLever").value=x.lever||"";EV.aff=x.aff||"-";$("#eNotes").value=x.notes||"";EV.side="G";saveDraft();renderEvalLists();renderEvItems();toast("Mesure rouverte : corrigez puis « Ajouter une mesure »")}
+function evRemove(i){EV.reIdx=null;if(!confirm(`Retirer « ${EV.items[i].zone} » de l'évaluation ?`))return;EV.items.splice(i,1);saveDraft();renderEvItems()}
+function renderEval(){if(evDraftPid!==DB.current){loadDraft();evDraftPid=DB.current}renderEvalLists();renderEvItems();$("#eCons").innerHTML="🗣 <b>Consigne :</b> "+esc(S().cons||"");$("#eCons").style.display=S().cons?"":"none";renderEvalEvo();
   const ev=DB.evals.filter(e=>e.pid===DB.current);
-  $("#eHist").innerHTML=ev.length?`<table><tr><th>Date</th><th>Test</th><th>G</th><th>D</th><th>LSI</th></tr>${ev.slice().reverse().map(e=>{const r=evalSummary(e);return `<tr style="cursor:pointer" onclick="showEvalReport('${e.id}')"><td>${fmtDT(e.date)}</td><td>${esc(e.zone)}${e.mvt?" · "+esc(e.mvt):""}</td><td>${r.G?fmtF(r.G.bestPk):"—"}</td><td>${r.D?fmtF(r.D.bestPk):"—"}</td><td>${r.lsi!=null?r.lsi.toFixed(0)+" %":"—"}</td></tr>`}).join("")}</table>`:'<span class="muted">Aucune évaluation pour ce patient.</span>'}
-function renderEvalEvo(){const ev=DB.evals.filter(e=>e.pid===DB.current);const groups={};ev.forEach(e=>{const k=e.zone+(e.mvt?" · "+e.mvt:"");(groups[k]=groups[k]||[]).push(e)});
-  let h="";Object.entries(groups).forEach(([k,arr])=>{if(arr.length<2)return;const rel=arr.every(e=>e.weight);const sc=uF()==="N"?G:1;
-    const val=(e,sd)=>{const st=evStats(e.trials[sd],e.weight,e.lever);return st?(rel?st.nkg:st.bestPk*sc):null};
-    const ser=[["G","#4aa8ff"],["D","#ffb020"]].map(([sd,c])=>({n:"Côté "+sd,c,dots:true,pts:arr.map((e,i)=>[i,val(e,sd)]).filter(q=>q[1]!=null)})).filter(x=>x.pts.length);
-    const lsi={n:"LSI / symétrie (%)",c:"#3ddc84",dots:true,pts:arr.map((e,i)=>[i,evalSummary(e).lsi]).filter(q=>q[1]!=null)};
-    h+=`<h3>Évolution : ${esc(k)}</h3><div class="small muted">${arr.map((e,i)=>`${i+1} = ${fmtDate(e.date)}`).join(" · ")}</div>${ser.length?svgLines(ser,{xl:"évaluations",yl:rel?"N/kg":uF()}):""}${lsi.pts.length>1?svgLines([lsi],{xl:"évaluations",yl:"%",yMax:Math.max(110,...lsi.pts.map(q=>q[1]+5))}):""}`});
+  $("#eHist").innerHTML=ev.length?`<table><tr><th>Date</th><th>Mouvement</th><th>G</th><th>D</th><th>Déficit</th></tr>${ev.slice().reverse().map(e=>evItems(e).map((it,j)=>{const r=evalSummary(it,e.weight);return `<tr style="cursor:pointer" onclick="showEvalReport('${e.id}')"><td>${j?"":fmtDT(e.date)}</td><td>${esc(itLabel(it))}</td><td>${r.G?fmtF(r.G.bestPk):"—"}</td><td>${r.D?fmtF(r.D.bestPk):"—"}</td><td>${defTxt(r,true)}</td></tr>`}).join("")).join("")}</table>`:'<span class="muted">Aucune évaluation pour ce patient.</span>'}
+function renderEvalEvo(){const ev=DB.evals.filter(e=>e.pid===DB.current);const groups={};ev.forEach(e=>evItems(e).forEach(it=>{const k=itLabel(it);(groups[k]=groups[k]||[]).push({e,it})}));
+  let h="";Object.entries(groups).forEach(([k,arr])=>{if(arr.length<2)return;const rel=arr.every(o=>o.e.weight);const sc=uF()==="N"?G:1;
+    const val=(o,sd)=>{const st=evStats(o.it.trials[sd],o.e.weight,o.it.lever);return st?(rel?st.nkg:st.bestPk*sc):null};
+    const ser=[["G","#4aa8ff"],["D","#ffb020"]].map(([sd,c])=>({n:"Côté "+sd,c,dots:true,pts:arr.map((o,i)=>[i,val(o,sd)]).filter(q=>q[1]!=null)})).filter(x=>x.pts.length);
+    const df={n:"Déficit / écart (%)",c:"#ff5a5f",dots:true,pts:arr.map((o,i)=>[i,evalSummary(o.it,o.e.weight).def]).filter(q=>q[1]!=null)};
+    h+=`<h3>Évolution : ${esc(k)}</h3><div class="small muted">${arr.map((o,i)=>`${i+1} = ${fmtDate(o.e.date)}`).join(" · ")}</div>${ser.length?svgLines(ser,{xl:"évaluations",yl:rel?"N/kg":uF()}):""}${df.pts.length>1?svgLines([df],{xl:"évaluations",yl:"%",yMax:Math.max(30,...df.pts.map(q=>q[1]+5))}):""}`});
   $("#eEvo").innerHTML=h}
-function evalSummary(e){const bw=+e.weight||0;const G1=evStats(e.trials.G,bw,e.lever),D1=evStats(e.trials.D,bw,e.lever);let lsi=null,lsiLbl="";
-  if(G1&&D1){if(e.aff==="G"){lsi=G1.bestPk/D1.bestPk*100;lsiLbl="LSI (G atteint / D sain)"}else if(e.aff==="D"){lsi=D1.bestPk/G1.bestPk*100;lsiLbl="LSI (D atteint / G sain)"}else{lsi=Math.min(G1.bestPk,D1.bestPk)/Math.max(G1.bestPk,D1.bestPk)*100;lsiLbl="Côté faible / côté fort"}}
-  return{G:G1,D:D1,lsi,lsiLbl}}
 $("#eGo").onclick=()=>EV.rec?evStop():evStart();
 $("#eTare").onclick=()=>tare();
 $$("#eSide button").forEach(b=>b.onclick=()=>{if(EV.rec)return;EV.side=b.dataset.s;EV.livePk=0;renderEvalLists();saveDraft()});
 $$("#eAff button").forEach(b=>b.onclick=()=>{EV.aff=b.dataset.a;renderEvalLists();saveDraft()});
-["eZone","eMvt","eLever","eNotes"].forEach(id=>$("#"+id).addEventListener("input",()=>{saveDraft();if(id==="eLever")renderEvalLists()}));
-$("#eNew").onclick=()=>{if((EV.trials.G.length||EV.trials.D.length)&&!confirm("Vider les prises en cours ?"))return;EV.trials={G:[],D:[]};$("#eNotes").value="";saveDraft();renderEvalLists()};
-$("#eSave").onclick=()=>{if(!EV.trials.G.length&&!EV.trials.D.length){toast("Aucune prise à enregistrer");return}
-  const pt=patient();const e={id:uid(),pid:DB.current,date:Date.now(),zone:$("#eZone").value.trim()||"Zone non précisée",mvt:$("#eMvt").value.trim(),lever:+$("#eLever").value||0,aff:EV.aff,weight:+pt.weight||0,trials:EV.trials,notes:$("#eNotes").value,cons:S().cons||""};
-  DB.evals.push(e);save();EV.trials={G:[],D:[]};$("#eNotes").value="";saveDraft();showEvalReport(e.id)};
-function evalChartSVG(e){const sc=uF()==="N"?G:1;const series=[];["G","D"].forEach(sd=>{const base=sd==="G"?"#4aa8ff":"#ffb020";const st=evStats(e.trials[sd]);
-  e.trials[sd].forEach(t=>{if(t.excluded)return;const isBest=st&&t===st.best;series.push({n:isBest?`Meilleure ${sd} (${fmtF(t.peak)})`:"",c:base,wd:isBest?3:1,op:isBest?1:0.35,pts:t.trace.filter(q=>q[0]>=-0.2).map(q=>[q[0]+0.2,q[1]*sc])})})});
+["eMvt","eLever","eNotes"].forEach(id=>$("#"+id).addEventListener("input",()=>{saveDraft();if(id==="eLever")renderEvalLists()}));
+$("#eZone").addEventListener("change",()=>renderEvItems());
+$("#eNew").onclick=()=>{if(hasTrials(EV.trials)&&!confirm("Vider les prises de ce mouvement ?"))return;evResetCurrent();saveDraft();renderEvalLists()};
+$("#eAdd").onclick=()=>evAdd(false);
+$("#eSave").onclick=()=>{if(EV.rec){toast("Arrêtez d'abord la prise");return}if(hasTrials(EV.trials))evAdd(true);const items=EV.items||[];if(!items.length){toast("Aucune mesure à enregistrer");return}
+  const pt=patient();const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||""};
+  // champs à plat du premier mouvement : compatibilité avec les anciennes versions qui relisent la sauvegarde
+  Object.assign(e,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});
+  DB.evals.push(e);save();EV.items=[];evResetCurrent();saveDraft();showEvalReport(e.id)};
+function evalChartSVG(it){const sc=uF()==="N"?G:1;const series=[];["G","D"].forEach(sd=>{const base=sd==="G"?"#4aa8ff":"#ffb020";const st=evStats(it.trials[sd]);
+  it.trials[sd].forEach(t=>{if(t.excluded)return;const isBest=st&&t===st.best;series.push({n:isBest?`Meilleure ${sd} (${fmtF(t.peak)})`:"",c:base,wd:isBest?3:1,op:isBest?1:0.35,pts:t.trace.filter(q=>q[0]>=-0.2).map(q=>[q[0]+0.2,q[1]*sc])})})});
   if(!series.length)return"";const all=series.flatMap(s=>s.pts);const xm=Math.max(...all.map(p=>p[0]))||1,ym=Math.max(...all.map(p=>p[1]))*1.1||1;const w=700,h=260,L=44,B=h-24,T=10,R=w-10;
   const X=x=>L+(R-L)*x/xm,Y=y=>B-(B-T)*clamp(y,0,ym)/ym;let g="";
   for(let i=0;i<=4;i++){const y=B-(B-T)*i/4;g+=`<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="#8884"/><text x="4" y="${y+4}" font-size="11" fill="#888">${(ym*i/4).toFixed(0)}</text>`}
@@ -936,56 +968,67 @@ function evalChartSVG(e){const sc=uF()==="N"?G:1;const series=[];["G","D"].forEa
   series.forEach(s=>g+=`<polyline fill="none" stroke="${s.c}" stroke-opacity="${s.op}" stroke-width="${s.wd}" points="${s.pts.map(p=>X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)).join(" ")}"/>`);
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px">${g}</svg><div class="small">${series.filter(s=>s.n).map(s=>`<span style="color:${s.c}">━ ${s.n}</span>`).join(" &nbsp; ")} <span class="muted">(traits fins : autres prises)</span></div>`}
 function shapeComment(st){if(!st)return"";const sh=st.best.shape||{};const c=[];if(sh.breaks)c.push(`${sh.breaks} cassure(s) pendant la montée`);if(sh.cv!=null&&sh.cv>8)c.push(`plateau instable (CV ${sh.cv.toFixed(1)} %)`);if(sh.drop!=null&&sh.drop>15)c.push(`chute de ${sh.drop.toFixed(0)} % en fin de maintien`);return c.length?c.join(", "):"montée régulière, plateau stable"}
-function showEvalReport(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;const pt=DB.patients.find(p=>p.id===e.pid)||{name:"?"};const S1=evalSummary(e),Gs=S1.G,Ds=S1.D;
-  const cell=(st,f)=>st&&f(st)!=null&&!Number.isNaN(f(st))?f(st):"—";
-  const asym=(fn,lower)=>{if(!Gs||!Ds)return"—";const a=fn(Gs),b=fn(Ds);if(a==null||b==null||!a||!b)return"—";const r=e.aff==="G"?a/b*100:e.aff==="D"?b/a*100:Math.min(a,b)/Math.max(a,b)*100;return `<span class="${r<90?"delta-neg":"delta-pos"}">${r.toFixed(0)} %</span>`};
-  const rows=[["Meilleure prise ("+uF()+")",s=>fmtF(s.bestPk),s=>s.bestPk],["Moyenne des pics ("+uF()+")",s=>fmtF(s.meanPk),s=>s.meanPk],["Prises retenues",s=>s.n+(s.cv!=null?` (CV ${s.cv.toFixed(1)} %)`:""),null]];
-  if(e.weight)rows.push(["Force relative, meilleure (N/kg)",s=>s.nkg.toFixed(2),s=>s.nkg],["Force relative, moyenne (N/kg)",s=>s.nkgMean.toFixed(2),s=>s.nkgMean],["% du poids corporel",s=>s.pbw.toFixed(0)+" %",null]);
-  if(e.lever)rows.push(["Couple max (Nm)",s=>s.nm.toFixed(0),s=>s.nm]);if(e.lever&&e.weight)rows.push(["Couple relatif (Nm/kg)",s=>s.nmkg.toFixed(2),s=>s.nmkg]);
-  rows.push(["RFD 0–100 ms (N/s)",s=>Math.round(s.rfd100),s=>s.rfd100],["RFD 0–200 ms (N/s)",s=>Math.round(s.rfd200),s=>s.rfd200],["RFD 20–80 % (N/s)",s=>Math.round(s.rfd2080),s=>s.rfd2080],["Temps au pic (s)",s=>s.ttp.toFixed(2),null],["Montée 20–80 % (s)",s=>s.best.shape?.rise!=null?s.best.shape.rise.toFixed(2):"—",null]);
-  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)}</div></div>
+function itRows(it,bw){const rows=[["Meilleure prise ("+uF()+")",s=>fmtF(s.bestPk)],["Moyenne des pics ("+uF()+")",s=>fmtF(s.meanPk)],["Prises retenues (CV)",s=>s.n+(s.cv!=null?` (${s.cv.toFixed(1)} %)`:"")]];
+  if(bw)rows.push(["Force relative, meilleure (N/kg)",s=>s.nkg.toFixed(2)],["% du poids corporel",s=>s.pbw.toFixed(0)+" %"]);
+  if(it.lever)rows.push(["Couple max (Nm)",s=>s.nm.toFixed(0)]);if(it.lever&&bw)rows.push(["Couple relatif (Nm/kg)",s=>s.nmkg.toFixed(2)]);
+  rows.push(["RFD 0-100 ms (N/s)",s=>String(Math.round(s.rfd100))],["RFD 0-200 ms (N/s)",s=>String(Math.round(s.rfd200))],["RFD 20-80 % (N/s)",s=>String(Math.round(s.rfd2080))],["Temps au pic (s)",s=>s.ttp.toFixed(2)],["Montée 20-80 % (s)",s=>s.best.shape?.rise!=null?s.best.shape.rise.toFixed(2):"—"]);return rows}
+let evPdfDetail=false;
+function showEvalReport(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;const pt=DB.patients.find(p=>p.id===e.pid)||{name:"?"};const items=evItems(e),bw=e.weight;evPdfDetail=false;
+  const cell=(st,f)=>{if(!st)return"—";try{const v=f(st);return v==null||v==="NaN"?"—":v}catch(_){return"—"}};
+  const sum=`<table><tr><th>Mouvement</th><th>Position</th><th>G (${uF()})</th><th>D (${uF()})</th>${bw?"<th>G / D (N/kg)</th>":""}<th>Déficit</th></tr>${items.map(it=>{const s=evalSummary(it,bw);return `<tr><td><b>${esc(it.zone)}</b>${it.aff&&it.aff!=="-"?` <span class="small muted">(atteint ${it.aff})</span>`:""}</td><td>${esc(it.mvt||"—")}</td><td>${s.G?fmtF(s.G.bestPk):"—"}</td><td>${s.D?fmtF(s.D.bestPk):"—"}</td>${bw?`<td>${s.G?s.G.nkg.toFixed(2):"—"} / ${s.D?s.D.nkg.toFixed(2):"—"}</td>`:""}<td>${defTxt(s,true)}</td></tr>`}).join("")}</table>
+   <p class="small muted">Meilleure prise par côté. Déficit = (côté sain − côté atteint) / côté sain ; sans côté atteint : écart entre côté faible et côté fort. En rouge à partir de 10 %.</p>`;
+  const det=items.map((it,k)=>{const s=evalSummary(it,bw);return `<details class="card"${items.length===1?" open":""}><summary><b>${esc(itLabel(it))}</b> <span class="muted small">· ${defTxt(s)}</span></summary>
+    <table style="margin-top:8px"><tr><th></th><th>Gauche</th><th>Droite</th></tr>${itRows(it,bw).map(r=>`<tr><td>${r[0]}</td><td>${cell(s.G,r[1])}</td><td>${cell(s.D,r[1])}</td></tr>`).join("")}</table>
+    ${it.lever?`<p class="small muted">Bras de levier : ${it.lever} cm</p>`:""}${evalChartSVG(it)}
+    <p class="small"><b>Forme de la meilleure prise.</b> G : ${shapeComment(s.G)||"—"}. D : ${shapeComment(s.D)||"—"}.</p>${it.notes?`<p class="small">📝 ${esc(it.notes)}</p>`:""}
+    ${["G","D"].map(sd=>it.trials[sd].length?`<h4>Prises ${sd==="G"?"gauche":"droite"}</h4><table class="small"><tr><th>#</th><th>Pic</th><th>RFD 0-200</th><th>Montée 20-80</th><th>Cassures</th><th>CV plateau</th><th>Chute fin</th></tr>${it.trials[sd].map((t,i)=>`<tr style="${t.excluded?"opacity:.45":""}"><td>${i+1}${t.excluded?" (exclue)":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td><td>${t.shape?.rise!=null?t.shape.rise.toFixed(2)+" s":"—"}</td><td>${t.shape?.breaks??"—"}</td><td>${t.shape?.cv!=null?t.shape.cv.toFixed(1)+" %":"—"}</td><td>${t.shape?.drop!=null?t.shape.drop.toFixed(0)+" %":"—"}</td></tr>`).join("")}</table>`:"").join("")}</details>`}).join("");
+  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}</div></div>
    <div class="noprint" style="text-align:right;flex:3"><button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
-   <div class="kpi" style="margin-top:12px"><div><span class="muted small">Test</span><b style="font-size:17px">${esc(e.zone)}</b><span class="small muted">${esc(e.mvt||"")}</span></div><div><span class="muted small">Côté atteint</span><b>${e.aff==="-"?"aucun":e.aff}</b></div><div><span class="muted small">Poids</span><b>${e.weight?e.weight+" kg":"—"}</b></div>${e.lever?`<div><span class="muted small">Bras de levier</span><b>${e.lever} cm</b></div>`:""}</div></div>
+   <label class="noprint" style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px;margin-top:10px"><input type="checkbox" id="evPdfDet" style="width:18px;height:18px"> Inclure le détail par mouvement (courbes, RFD, forme de la montée) dans le PDF</label></div>
    ${e.cons?`<div class="card small">🗣 Consigne : ${esc(e.cons)}</div>`:""}
-   <div class="card"><h3>Résultats</h3><table><tr><th></th><th>Gauche</th><th>Droite</th><th>${e.aff==="-"?"Faible / fort":"Atteint / sain"}</th></tr>${rows.map(r=>`<tr><td>${r[0]}</td><td>${cell(Gs,r[1])}</td><td>${cell(Ds,r[1])}</td><td>${r[2]?asym(r[2]):""}</td></tr>`).join("")}</table>
-   ${S1.lsi!=null?`<p><b>${S1.lsiLbl} : <span class="${S1.lsi<90?"delta-neg":"delta-pos"}">${S1.lsi.toFixed(0)} %</span></b> (sur la meilleure prise)</p>`:""}</div>
-   <div class="card"><h3>Courbes force-temps</h3>${evalChartSVG(e)}
-   <p class="small"><b>Forme de la meilleure prise.</b> G : ${shapeComment(Gs)||"—"}. D : ${shapeComment(Ds)||"—"}.</p>
-   <p class="small muted">Ce sont des indices, pas un diagnostic : douleur, appréhension, consigne ou installation peuvent produire les mêmes formes qu'une inhibition partielle.</p></div>
-   ${["G","D"].map(sd=>e.trials[sd].length?`<div class="card"><h3>Détail des prises ${sd==="G"?"gauche":"droite"}</h3><table><tr><th>#</th><th>Pic</th><th>RFD 0-200</th><th>Montée 20-80</th><th>Cassures</th><th>CV plateau</th><th>Chute fin</th></tr>${e.trials[sd].map((t,i)=>`<tr style="${t.excluded?"opacity:.45":""}"><td>${i+1}${t.excluded?" (exclue)":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td><td>${t.shape?.rise!=null?t.shape.rise.toFixed(2)+" s":"—"}</td><td>${t.shape?.breaks??"—"}</td><td>${t.shape?.cv!=null?t.shape.cv.toFixed(1)+" %":"—"}</td><td>${t.shape?.drop!=null?t.shape.drop.toFixed(0)+" %":"—"}</td></tr>`).join("")}</table></div>`:"").join("")}
+   <div class="card"><h3>Résultats</h3>${sum}</div>
+   <h3 style="margin:14px 4px 4px">Détail par mouvement</h3>${det}
    <div class="card"><h3>Notes</h3><textarea id="evNotes" rows="3">${esc(e.notes||"")}</textarea></div>
    <div class="noprint" style="text-align:center"><button onclick="go('vEval')">← Évaluation</button></div>`;
-  $("#vReport").innerHTML=h;$("#evNotes").onchange=x=>{e.notes=x.target.value;save()};go("vReport")}
+  $("#vReport").innerHTML=h;$("#evNotes").onchange=x=>{e.notes=x.target.value;save()};$("#evPdfDet").onchange=x=>{evPdfDetail=x.target.checked};go("vReport")}
 function delEval(id){if(!confirm("Supprimer cette évaluation ?"))return;DB.evals=DB.evals.filter(e=>e.id!==id);save();go("vEval")}
 function loadJsPDF(){if(window.jspdf)return Promise.resolve();return new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="jspdf.umd.min.js";sc.onload=res;sc.onerror=()=>rej(new Error("jsPDF introuvable"));document.head.appendChild(sc)})}
-function evalChartCanvas(e,w,h){const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);const sc=uF()==="N"?G:1;
-  const ser=[];["G","D"].forEach(sd=>{const st=evStats(e.trials[sd]);e.trials[sd].forEach(t=>{if(!t.excluded)ser.push({c:sd==="G"?"#1f6fd1":"#e08a00",best:st&&t===st.best,pts:t.trace.filter(q=>q[0]>=-0.2).map(q=>[q[0]+0.2,q[1]*sc])})})});
+function evalChartCanvas(it,w,h){const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);const sc=uF()==="N"?G:1;
+  const ser=[];["G","D"].forEach(sd=>{const st=evStats(it.trials[sd]);it.trials[sd].forEach(t=>{if(!t.excluded)ser.push({c:sd==="G"?"#1f6fd1":"#e08a00",best:st&&t===st.best,pts:t.trace.filter(q=>q[0]>=-0.2).map(q=>[q[0]+0.2,q[1]*sc])})})});
   if(!ser.length)return c;const all=ser.flatMap(s=>s.pts),xm=Math.max(...all.map(p=>p[0]))||1,ym=Math.max(...all.map(p=>p[1]))*1.1||1,L=70,B=h-40,T=20,R=w-20,X=v=>L+(R-L)*v/xm,Y=v=>B-(B-T)*clamp(v,0,ym)/ym;
   x.font="22px Helvetica";x.fillStyle="#666";x.strokeStyle="#ddd";x.lineWidth=1;for(let i=0;i<=4;i++){const y=B-(B-T)*i/4;x.beginPath();x.moveTo(L,y);x.lineTo(R,y);x.stroke();x.fillText((ym*i/4).toFixed(0),8,y+7)}
   x.fillText(uF(),L+6,T+20);x.fillText(xm.toFixed(1)+" s",R-70,h-8);x.fillText("0",L,h-8);
   ser.sort((a,b)=>a.best-b.best).forEach(s=>{x.strokeStyle=s.c;x.globalAlpha=s.best?1:0.35;x.lineWidth=s.best?4:2;x.beginPath();s.pts.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])));x.stroke()});x.globalAlpha=1;return c}
-async function buildEvalPdf(e){await loadJsPDF();const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});const pt=DB.patients.find(p=>p.id===e.pid)||{name:""};const S1=evalSummary(e),Gs=S1.G,Ds=S1.D;
-  const clean=t=>String(t).replace(/[–—]/g,"-").replace(/[^\x20-\xFF]/g,"");let y=window.BRAND?await BRAND.pdfHeader(d):16;
+async function buildEvalPdf(e,detail){await loadJsPDF();const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});const pt=DB.patients.find(p=>p.id===e.pid)||{name:""};const items=evItems(e),bw=e.weight;
+  const clean=t=>String(t).replace(/[–—]/g,"-").replace(/−/g,"-").replace(/[^\x20-\xFF]/g,"");
+  const foot=()=>{d.setFontSize(8);d.setTextColor(140);d.text(clean((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Isofeed · Tindeq Progressor"),15,290);d.setTextColor(0);d.setFontSize(10.5)};
+  const need=async n=>{if(y+n>280){foot();d.addPage();y=16}};
+  let y=window.BRAND?await BRAND.pdfHeader(d):16;
   d.setFont("helvetica","bold");d.setFontSize(16);d.text(clean("Évaluation de force isométrique"),15,y);y+=7;
-  d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}`),15,y);y+=5.5;
+  d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}${bw?` · Poids : ${bw} kg`:""}`),15,y);y+=5.5;
   if(e.cons){d.text(clean("Consigne : "+e.cons),15,y,{maxWidth:180});y+=5.5}
-  d.text(clean(`Test : ${e.zone}${e.mvt?" - "+e.mvt:""} · Côté atteint : ${e.aff==="-"?"aucun":e.aff}${e.weight?` · Poids : ${e.weight} kg`:""}${e.lever?` · Bras de levier : ${e.lever} cm`:""}`),15,y);y+=8;
-  const rows=[["Meilleure prise ("+uF()+")",s=>fmtF(s.bestPk)],["Moyenne des pics ("+uF()+")",s=>fmtF(s.meanPk)],["Prises retenues (CV)",s=>s.n+(s.cv!=null?` (${s.cv.toFixed(1)} %)`:"")]];
-  if(e.weight)rows.push(["Force relative, meilleure (N/kg)",s=>s.nkg.toFixed(2)],["Force relative, moyenne (N/kg)",s=>s.nkgMean.toFixed(2)],["% du poids corporel",s=>s.pbw.toFixed(0)+" %"]);
-  if(e.lever)rows.push(["Couple max (Nm)",s=>s.nm.toFixed(0)]);if(e.lever&&e.weight)rows.push(["Couple relatif (Nm/kg)",s=>s.nmkg.toFixed(2)]);
-  rows.push(["RFD 0-100 ms (N/s)",s=>String(Math.round(s.rfd100))],["RFD 0-200 ms (N/s)",s=>String(Math.round(s.rfd200))],["RFD 20-80 % (N/s)",s=>String(Math.round(s.rfd2080))],["Temps au pic (s)",s=>s.ttp.toFixed(2)],["Montée 20-80 % (s)",s=>s.best.shape?.rise!=null?s.best.shape.rise.toFixed(2):"-"]);
-  d.setFillColor(240,240,240);d.rect(15,y-4.5,180,7,"F");d.setFont("helvetica","bold");d.text("",17,y);d.text("Gauche",110,y,{align:"right"});d.text("Droite",150,y,{align:"right"});y+=7;d.setFont("helvetica","normal");
-  rows.forEach(r=>{d.text(clean(r[0]),17,y);d.text(clean(Gs?r[1](Gs):"-"),110,y,{align:"right"});d.text(clean(Ds?r[1](Ds):"-"),150,y,{align:"right"});d.setDrawColor(225);d.line(15,y+2,195,y+2);y+=6.3});
-  if(S1.lsi!=null){y+=2;d.setFont("helvetica","bold");d.text(clean(`${S1.lsiLbl} : ${S1.lsi.toFixed(0)} % (meilleure prise)`),15,y);d.setFont("helvetica","normal");y+=6}
-  y+=2;d.setFont("helvetica","bold");d.text(clean("Courbes force-temps (trait épais : meilleure prise ; bleu = G, orange = D)"),15,y);y+=3;
-  const cv=evalChartCanvas(e,1400,560);d.addImage(cv.toDataURL("image/png"),"PNG",15,y,180,72);y+=77;d.setFont("helvetica","normal");
-  d.text(clean(`Forme, meilleure prise. G : ${shapeComment(Gs)||"-"}. D : ${shapeComment(Ds)||"-"}.`),15,y,{maxWidth:180});y+=10;
-  d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Indices de forme : à interpréter avec la clinique (douleur, appréhension, consigne, installation)."),15,y);d.setTextColor(0);d.setFontSize(10.5);y+=7;
-  if(e.notes){d.setFont("helvetica","bold");d.text("Notes",15,y);y+=5;d.setFont("helvetica","normal");const ln=d.splitTextToSize(clean(e.notes),180);d.text(ln,15,y);y+=ln.length*5}
-  d.setFontSize(8);d.setTextColor(140);d.text(clean((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Isofeed · Tindeq Progressor"),15,290);
-  return d.output("blob")}
+  y+=3;
+  // tableau récapitulatif
+  const cx=bw?[17,72,118,138,170,193]:[17,80,130,155,193];
+  const head=bw?["Mouvement","Position","G ("+uF()+")","D ("+uF()+")","G / D (N/kg)","Déficit"]:["Mouvement","Position","G ("+uF()+")","D ("+uF()+")","Déficit"];
+  d.setFillColor(240,240,240);d.rect(15,y-4.5,180,7,"F");d.setFont("helvetica","bold");d.setFontSize(9.5);head.forEach((t,i)=>d.text(clean(t),cx[i],y,i>=2?{align:"right"}:{}));y+=7;d.setFont("helvetica","normal");
+  items.forEach(it=>{const s=evalSummary(it,bw);const z=d.splitTextToSize(clean(it.zone+(it.aff&&it.aff!=="-"?` (atteint ${it.aff})`:"")),bw?53:61),p=d.splitTextToSize(clean(it.mvt||"-"),bw?42:46);const nl=Math.max(z.length,p.length);
+    const vals=bw?[s.G?fmtF(s.G.bestPk):"-",s.D?fmtF(s.D.bestPk):"-",`${s.G?s.G.nkg.toFixed(2):"-"} / ${s.D?s.D.nkg.toFixed(2):"-"}`,defTxt(s)]:[s.G?fmtF(s.G.bestPk):"-",s.D?fmtF(s.D.bestPk):"-",defTxt(s)];
+    d.text(z,cx[0],y);d.text(p,cx[1],y);vals.forEach((v,i)=>{const last=i===vals.length-1;if(last&&s.def!=null&&s.def>=10){d.setTextColor(200,40,40);d.setFont("helvetica","bold")}d.text(clean(v),cx[i+2],y,{align:"right"});d.setTextColor(0);d.setFont("helvetica","normal")});
+    y+=4.6*nl;d.setDrawColor(225);d.line(15,y-2.6,195,y-2.6);y+=1.6;if(y>270){foot();d.addPage();y=16}});
+  d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Meilleure prise par côté. Déficit = (côté sain - côté atteint) / côté sain ; sans côté atteint : écart côté faible / côté fort."),15,y+2);d.setTextColor(0);d.setFontSize(10.5);y+=9;
+  if(detail){for(const it of items){const s=evalSummary(it,bw);const rows=itRows(it,bw);await need(14+rows.length*5.6+80);
+      d.setFont("helvetica","bold");d.setFontSize(12);d.text(clean(itLabel(it)+(it.lever?` · bras de levier ${it.lever} cm`:"")),15,y);y+=6;d.setFontSize(10);
+      d.setFillColor(240,240,240);d.rect(15,y-4.2,180,6.4,"F");d.text("Gauche",125,y,{align:"right"});d.text("Droite",165,y,{align:"right"});y+=6.2;d.setFont("helvetica","normal");
+      rows.forEach(r=>{const f=st=>{if(!st)return"-";try{return r[1](st)}catch(_){return"-"}};d.text(clean(r[0]),17,y);d.text(clean(f(s.G)),125,y,{align:"right"});d.text(clean(f(s.D)),165,y,{align:"right"});d.setDrawColor(225);d.line(15,y+1.8,195,y+1.8);y+=5.6});
+      y+=2;const cv=evalChartCanvas(it,1260,450);d.addImage(cv.toDataURL("image/jpeg",0.82),"JPEG",15,y,180,64);y+=68;
+      d.setFontSize(9.5);const sh=d.splitTextToSize(clean(`Forme, meilleure prise. G : ${shapeComment(s.G)||"-"}. D : ${shapeComment(s.D)||"-"}.${it.notes?" Notes : "+it.notes:""}`),180);d.text(sh,15,y);y+=sh.length*4.6+5;d.setFontSize(10.5)}
+    d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Indices de forme : à interpréter avec la clinique (douleur, appréhension, consigne, installation)."),15,y);d.setTextColor(0);d.setFontSize(10.5);y+=7}
+  else{const nt=items.filter(it=>it.notes).map(it=>`${it.zone} : ${it.notes}`);if(nt.length){await need(8+nt.length*5);d.setFont("helvetica","bold");d.text("Notes par mouvement",15,y);y+=5;d.setFont("helvetica","normal");nt.forEach(n=>{const l=d.splitTextToSize(clean(n),180);d.text(l,15,y);y+=l.length*5})}y+=3}
+  if(e.notes){const ln=d.splitTextToSize(clean(e.notes),180);await need(8+ln.length*5);d.setFont("helvetica","bold");d.text("Notes",15,y);y+=5;d.setFont("helvetica","normal");d.text(ln,15,y);y+=ln.length*5}
+  foot();return d.output("blob")}
 async function shareEvalPdf(id,dl){const e=DB.evals.find(x=>x.id===id);if(!e)return;try{const pt=DB.patients.find(p=>p.id===e.pid)||{name:"patient"};
-  const blob=await buildEvalPdf(e);const name=`Evaluation_${(pt.name||"patient").replace(/[^\w\-]+/g,"_")}_${new Date(e.date).toISOString().slice(0,10)}.pdf`;const file=new File([blob],name,{type:"application/pdf"});
+  const blob=await buildEvalPdf(e,evPdfDetail);const name=`Evaluation_${(pt.name||"patient").replace(/[^\w\-]+/g,"_")}_${new Date(e.date).toISOString().slice(0,10)}.pdf`;const file=new File([blob],name,{type:"application/pdf"});
   if(!dl&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:"Évaluation de force",text:`Évaluation de force isométrique - ${pt.name}`});}
   else{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);if(!dl)toast("Partage indisponible ici : PDF téléchargé")}
   }catch(err){if(err.name!=="AbortError"){log("PDF",err.message);toast("Erreur PDF : "+err.message)}}}

@@ -90,6 +90,7 @@ th{color:var(--mu);font-weight:600}
 #log{font:12px monospace;white-space:pre-wrap;max-height:220px;overflow:auto;background:#000;padding:8px;border-radius:8px}
 .kpi{display:flex;gap:10px;flex-wrap:wrap}.kpi>div{flex:1;min-width:120px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
 .kpi b{display:block;font-size:22px}
+.evchips{display:flex;gap:8px;flex-wrap:wrap}.evchip{background:var(--bg3);border:1px solid var(--line);border-radius:20px;padding:7px 12px;font-size:13px;cursor:pointer}.evchip b{color:var(--ac)}.evchip .x{color:var(--bad);margin-left:8px;padding:0 4px}.evchip.cur{border-style:dashed;border-color:var(--ac);cursor:default}
 .gamecard{cursor:pointer;text-align:left;padding:16px;height:100%}
 .gamecard .e{font-size:34px}
 svg text{font-family:system-ui,sans-serif}
@@ -199,14 +200,16 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 <!-- ÉVALUATION -->
 <section class="view" id="vEval">
   <div class="card"><div class="row" style="align-items:center"><div style="flex:3"><b>🏆 Battre son record</b><div class="small muted">3 essais de force maximale avec la ligne du record à dépasser (référence choisie dans le menu ci-contre).</div></div><div style="flex:2"><select id="eRecRef"></select></div><button class="pri" id="eRecGo">Lancer</button></div></div>
+  <div class="card" id="eItems" style="display:none"></div>
   <div class="card">
     <div class="row">
-      <div style="flex:2"><label>Zone / muscle</label><input id="eZone" list="zones" placeholder="ex. Quadriceps"></div>
+      <div style="flex:2"><label>Mouvement</label><select id="eZone"></select><input id="eZoneOther" placeholder="Mouvement (saisie libre)" style="display:none;margin-top:6px"></div>
       <div style="flex:2"><label>Position du test</label><input id="eMvt" list="evalPos" placeholder="ex. Assis, genou 90°"></div>
       <div><label>Bras de levier (cm, optionnel)</label><input id="eLever" type="number" step="0.5" min="0"></div>
       <div><label>Côté atteint</label><div class="seg" id="eAff"><button data-a="G">G</button><button data-a="D">D</button><button data-a="-">Aucun</button></div></div>
     </div>
     <datalist id="evalPos"><option value="Assis, genou 90°"><option value="Assis, genou 60°"><option value="Procubitus, genou 90°"><option value="Procubitus, genou 30°"><option value="Décubitus, hanche 0°"><option value="Debout, cheville 0°"><option value="Assis, coude 90°"><option value="Couché, épaule 0° coude 90°"></datalist>
+    <p class="small muted">Position, bras de levier et côté atteint sont gardés pour chaque mesure et repris pour la suivante.</p>
     <p class="small muted" id="eBw"></p>
   </div>
   <div class="card">
@@ -222,8 +225,9 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
     </div>
   </div>
   <div class="grid2"><div class="card"><h3>Prises côté G</h3><div id="eListG" class="small"></div></div><div class="card"><h3>Prises côté D</h3><div id="eListD" class="small"></div></div></div>
-  <div class="card"><label>Notes</label><textarea id="eNotes" rows="2" placeholder="Douleur, compensation, consigne…"></textarea>
-    <div class="row" style="margin-top:10px"><button id="eNew" class="ghost">Vider (nouvelle évaluation)</button><button class="ok" id="eSave" style="flex:2">Enregistrer et voir le rapport</button></div></div>
+  <div class="card"><label>Notes (de ce mouvement)</label><textarea id="eNotes" rows="2" placeholder="Douleur, compensation, consigne…"></textarea>
+    <div class="row" style="margin-top:10px"><button id="eNew" class="ghost">Vider les prises</button><button id="eAdd" style="flex:2;background:var(--blue);color:#0F172A;font-weight:700">➕ Ajouter une mesure</button><button class="ok" id="eSave" style="flex:2">✔ Terminer et voir le rapport</button></div>
+    <p class="small muted" style="margin-top:6px">« Ajouter une mesure » range ce mouvement dans l'évaluation et passe au suivant. « Terminer » ajoute la mesure en cours et produit un seul rapport pour tous les mouvements.</p></div>
   <div class="card"><h3>Évaluations enregistrées</h3><div id="eHist"></div><div id="eEvo"></div></div>
 </section>
 
@@ -360,7 +364,7 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
- join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=15";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=16";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>
