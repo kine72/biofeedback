@@ -72,7 +72,7 @@ body.run .tempo>div:last-child{justify-content:center}
 <body>
 <header><span class="bpLogo"><img src="../shared/logo.png" alt=""><span>CHRONOS</span></span><span class="sp"></span>
   <button id="bVoice" title="Voix">🔊 Voix</button></header>
-<nav id="nav"><button data-v="vTimer" class="on">⏱ Minuteur</button><button data-v="vInt">🔁 Intervalles</button><button data-v="vTempo">⚖ Tempo</button><button data-v="vSw">⏲ Chrono</button></nav>
+<nav id="nav"><button data-v="vTimer" class="on">⏱ Minuteur</button><button data-v="vInt">🔁 Intervalles</button><button data-v="vTempo">⚖ Tempo</button><button data-v="vSw">⏲ Chrono</button><button data-v="vMetro">♪ Métronome</button></nav>
 <main>
 <!-- MINUTEUR -->
 <section class="view on" id="vTimer">
@@ -126,6 +126,35 @@ body.run .tempo>div:last-child{justify-content:center}
     </div>
     <div class="ctrl"><button class="pri" id="mStart">▶ Démarrer</button><button id="mPause" style="display:none">❙❙ Pause</button><button class="bad" id="mStop" style="display:none">■ Stop</button></div>
     <p class="small mu hint">Tempo noté phase lente - pause - phase rapide - pause (ex. 3-1-1-0). Choisissez le mouvement : les consignes affichées et lues à voix haute suivent. « Enregistrer comme exercice » garde tout (tempo, consignes, séries) sous un nom.</p>
+  </div>
+</section>
+<!-- MÉTRONOME -->
+<section class="view" id="vMetro">
+  <div class="card" style="max-width:680px;margin:0 auto">
+    <div style="text-align:center">
+      <div class="small mu" style="letter-spacing:1px;text-transform:uppercase">Battements par minute</div>
+      <div id="metroBeat" aria-live="polite" style="font-size:clamp(72px,18vw,132px);font-weight:850;line-height:1.05;font-variant-numeric:tabular-nums">60</div>
+      <div class="mu" id="metroLabel">BPM</div>
+      <div id="metroDots" style="display:flex;justify-content:center;gap:12px;margin:22px 0;flex-wrap:wrap"></div>
+    </div>
+    <div class="row" style="align-items:center">
+      <button id="metroMinus" aria-label="Diminuer de 1 BPM">−</button>
+      <input id="metroRange" type="range" min="30" max="240" value="60" aria-label="Tempo en BPM" style="flex:5;accent-color:var(--ac)">
+      <button id="metroPlus" aria-label="Augmenter de 1 BPM">+</button>
+    </div>
+    <div class="row" style="align-items:center;margin-top:8px">
+      <div><label for="metroNumber">Tempo (BPM)</label><input id="metroNumber" type="number" min="30" max="240" step="1" value="60"></div>
+      <div><label for="metroSignature">Temps par mesure</label><select id="metroSignature" class="sel"><option value="2">2 temps</option><option value="3">3 temps</option><option value="4" selected>4 temps</option><option value="5">5 temps</option><option value="6">6 temps</option></select></div>
+      <div><label for="metroVolume">Volume</label><input id="metroVolume" type="range" min="0" max="100" value="55" style="width:100%;accent-color:var(--ac)"></div>
+    </div>
+    <div class="grid" style="margin-top:12px">
+      <button class="preset" data-mbpm="60">60</button><button class="preset" data-mbpm="80">80</button><button class="preset" data-mbpm="100">100</button><button class="preset" data-mbpm="120">120</button>
+    </div>
+    <div class="ctrl" style="margin-top:16px">
+      <button class="pri" id="metroStart" style="font-size:20px">▶ Démarrer</button>
+      <button id="metroTap">👆 Tap tempo</button>
+    </div>
+    <p class="small mu" style="text-align:center;margin-bottom:0">Le premier temps de chaque mesure est accentué. Le tempo et la signature sont conservés sur cet appareil.</p>
   </div>
 </section>
 <!-- CHRONOMÈTRE -->
@@ -271,6 +300,31 @@ function mTick(){if(!M.run)return;const el=(M.paused?M.pauseAt:now())-M.t0,left=
   if(!M.paused&&left<=0)mNext()}
 
 /* ---- boucle ---- */
+/* ================= MÉTRONOME ================= */
+const Metro={run:false,bpm:60,beats:4,beat:0,next:0,timer:null,volume:0.55,taps:[]};
+const metroSaved=LS.get("metronome",{});
+Metro.bpm=clamp(+metroSaved.bpm||60,30,240);Metro.beats=clamp(+metroSaved.beats||4,2,6);Metro.volume=clamp(+metroSaved.volume||0.55,0,1);
+function metroSave(){LS.set("metronome",{bpm:Metro.bpm,beats:Metro.beats,volume:Metro.volume})}
+function metroUI(){ $("#metroBeat").textContent=Metro.bpm;$("#metroNumber").value=Metro.bpm;$("#metroRange").value=Metro.bpm;$("#metroSignature").value=Metro.beats;$("#metroVolume").value=Math.round(Metro.volume*100);
+  $("#metroDots").innerHTML=Array.from({length:Metro.beats},(_,i)=>'<span data-beat="'+i+'" style="width:18px;height:18px;border-radius:50%;background:var(--bg3);border:2px solid var(--line);transition:transform .08s,background .08s"></span>').join("");
+  $('[data-mbpm]').forEach(b=>b.classList.toggle("on",+b.dataset.mBpm===Metro.bpm));
+}
+function metroSetBpm(v){Metro.bpm=clamp(Math.round(+v||60),30,240);metroUI();metroSave()}
+function metroPulse(at,beat){const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();const accent=beat===0;o.type="sine";o.frequency.setValueAtTime(accent?1320:880,at);const vol=Metro.volume*(accent?0.34:0.22);g.gain.setValueAtTime(0.0001,at);g.gain.exponentialRampToValueAtTime(Math.max(0.0002,vol),at+0.004);g.gain.exponentialRampToValueAtTime(0.0001,at+0.075);o.connect(g).connect(c.destination);o.start(at);o.stop(at+0.09)}
+function metroVisual(beat){$('#metroDots span').forEach((d,i)=>{d.style.background=i===beat?'var(--ac)':'var(--bg3)';d.style.transform=i===beat?'scale(1.35)':'scale(1)' });$("#metroLabel").textContent='BPM · temps '+(beat+1)+' / '+Metro.beats}
+function metroSchedule(){if(!Metro.run)return;const c=ac();if(!c)return;const perf=performance.now();while(Metro.next<perf+100){const delay=Math.max(0,(Metro.next-perf)/1000);const audioAt=c.currentTime+delay;metroPulse(audioAt,Metro.beat);const beat=Metro.beat;setTimeout(()=>{if(Metro.run)metroVisual(beat)},Math.max(0,Metro.next-performance.now()));Metro.beat=(Metro.beat+1)%Metro.beats;Metro.next+=60000/Metro.bpm}Metro.timer=setTimeout(metroSchedule,25)}
+function metroStart(){ac();Metro.run=true;Metro.beat=0;Metro.next=performance.now()+40;$("#metroStart").textContent="■ Arrêter";$("#metroStart").classList.remove("pri");metroSchedule();wake(true)}
+function metroStop(){Metro.run=false;clearTimeout(Metro.timer);Metro.timer=null;$("#metroStart").textContent="▶ Démarrer";$("#metroStart").classList.add("pri");$("#metroLabel").textContent="BPM";$('#metroDots span').forEach(d=>{d.style.background='var(--bg3)';d.style.transform='scale(1)'});wake(false)}
+$("#metroStart").onclick=()=>Metro.run?metroStop():metroStart();
+$("#metroMinus").onclick=()=>metroSetBpm(Metro.bpm-1);$("#metroPlus").onclick=()=>metroSetBpm(Metro.bpm+1);
+$("#metroRange").oninput=e=>metroSetBpm(e.target.value);$("#metroNumber").onchange=e=>metroSetBpm(e.target.value);
+$("#metroSignature").onchange=e=>{Metro.beats=clamp(+e.target.value,2,6);Metro.beat=0;metroUI();metroSave()};
+$("#metroVolume").oninput=e=>{Metro.volume=clamp(+e.target.value/100,0,1);metroSave()};
+$('[data-mbpm]').forEach(b=>b.onclick=()=>metroSetBpm(b.dataset.mBpm));
+$("#metroTap").onclick=()=>{const t=performance.now();Metro.taps=Metro.taps.filter(x=>t-x<2500);Metro.taps.push(t);if(Metro.taps.length>=2){const gaps=Metro.taps.slice(1).map((x,i)=>x-Metro.taps[i]);const avg=gaps.reduce((a,x)=>a+x,0)/gaps.length;metroSetBpm(60000/avg)}if(Metro.taps.length>6)Metro.taps.shift();$("#metroTap").textContent=Metro.taps.length<2?"👆 Tap tempo ("+Metro.taps.length+")":"👆 Tap tempo · "+Metro.bpm+" BPM"};
+metroUI();
+/* arrêt propre si la page est quittée */
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&Metro.run){/* le métronome continue si le navigateur le permet */}});
 /* ================= CHRONOMÈTRE ================= */
 const SW={run:false,t0:0,acc:0,laps:[]};
 const swEl=()=>SW.acc+(SW.run?now()-SW.t0:0);
