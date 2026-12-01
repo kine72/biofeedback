@@ -184,7 +184,7 @@ body.focus .hold{bottom:90px}
 
 <script src="../shared/brand.js?v=10"></script>
 <script src="../shared/games.js?v=1"></script>
-<script src="../shared/bfstore.js?v=11"></script>
+<script src="../shared/bfstore.js?v=12"></script>
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("myofeed",{lsMatch:k=>k.startsWith("myofeed."),
  split:{"myofeed.session":v=>{const arr=JSON.parse(v)||[];return {main:{nb:arr.length},items:arr.map((a,i)=>({dir:"activites",id:(a.time||i)+"_"+String(a.kind||"x"),date:a.time||Date.now(),data:a})),dirs:["activites"]};}},
