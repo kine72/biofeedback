@@ -17,9 +17,9 @@ test("JavaScript files and inline application scripts parse", () => {
 
   for (const file of ["chronos/index.html", "isofeed/index.html", "myofeed/index.html", "reaction/index.html"]) {
     const html = read(file);
-    const scripts = [...html.matchAll(/<script([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+    const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)];
     for (let i = 0; i < scripts.length; i++) {
-      if (/\\bsrc\\s*=/.test(scripts[i][1])) continue;
+      if (/\bsrc\s*=/.test(scripts[i][1])) continue;
       const code = scripts[i][2].trim();
       if (code) assert.doesNotThrow(() => new vm.Script(code, { filename: file + "#inline-" + i }), file + " inline script " + i);
     }
