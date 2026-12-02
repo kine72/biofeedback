@@ -250,7 +250,7 @@ function phase(name,dur,opts={}){RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.pau
   $("#rSkip").style.display=RUN.skippable?"":"none";$("#rSkip").textContent=/rest/.test(name)?"⏭ Passer le repos":"⏭ Passer";
   return new Promise(res=>{RUN.resolve=res}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSkip").style.display="none";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
-  return new Promise(res=>{RUN.choice=v=>{RUN.choice=null;res(v)};RUN.resolve=()=>res("abort")}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
+  return new Promise(res=>{RUN.choice=v=>{RUN.choice=()=>{};res(v)};RUN.resolve=()=>res("abort")}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function hideSide(){const e=$("#rSide");e.style.display="none";e.innerHTML="";e.classList.remove("gate")}
 function openRunner(views){RUN.sMax=0;RUN.bigPk=0;RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;FX.fall=[];FX.drops=[];RUN.adjustable=false;RUN.info="";showAdj();RUN.active=true;RUN.aborted=false;RUN.trace=[];$("#runner").classList.add("on");hideSide();$("#rMsg").textContent="";
   $("#rView").innerHTML=`<select id="rViewSel" aria-label="Affichage">${views.map(v=>`<option value="${v[0]}" ${v[0]===RUN.view?"selected":""}>Affichage : ${v[1]}</option>`).join("")}</select>`;

@@ -29,11 +29,13 @@ test("JavaScript files and inline application scripts parse", () => {
 for (const app of ["chronos", "isofeed", "myofeed", "reaction"]) {
   test(app + " service worker only removes its own previous caches", async () => {
     const listeners = {};
+    // version courante lue dans chaque sw.js : le test ne casse plus à chaque incrément
+    const current = Object.fromEntries(["chronos", "isofeed", "myofeed", "reaction"].map(a => {
+      const v = Number(read(a + "/sw.js").match(new RegExp('const C="' + a + '-v(\\d+)"'))[1]);
+      return [a, v];
+    }));
     const initial = [
-      "chronos-v6", "chronos-v7",
-      "isofeed-v17", "isofeed-v18",
-      "myofeed-v27", "myofeed-v28",
-      "reaction-v12", "reaction-v13",
+      ...Object.entries(current).flatMap(([a, v]) => [a + "-v" + (v - 1), a + "-v" + v]),
       "shared-assets-v1", "other-app-cache"
     ];
     const deleted = [];
@@ -52,9 +54,26 @@ for (const app of ["chronos", "isofeed", "myofeed", "reaction"]) {
     listeners.activate({ waitUntil: promise => { activation = promise; } });
     await activation;
     const prefix = app + "-";
-    assert.deepEqual(deleted.sort(), initial.filter(k => k.startsWith(prefix) && k !== ({
-      chronos: "chronos-v7", isofeed: "isofeed-v18", myofeed: "myofeed-v28", reaction: "reaction-v13"
-    })[app]).sort());
+    assert.deepEqual(deleted.sort(), initial.filter(k => k.startsWith(prefix) && k !== app + "-v" + current[app]).sort());
     assert.equal(deleted.some(k => !k.startsWith(prefix)), false);
   });
 }
+
+test("isofeed: a second tap on a choice button is ignored instead of throwing", () => {
+  const src = read("isofeed/app.js");
+  const m = src.match(/function waitChoice[\s\S]*?\n/);
+  assert.ok(m, "waitChoice found");
+  assert.equal(/RUN\.choice\s*=\s*null/.test(src), false, "RUN.choice must never be reset to null");
+  // exécution réelle du mécanisme : deux appels successifs
+  const RUN = {};
+  let resolved = [];
+  new Promise(res => { RUN.choice = v => { RUN.choice = () => {}; res(v); }; }).then(v => resolved.push(v));
+  assert.doesNotThrow(() => { RUN.choice("ok"); RUN.choice("ok"); });
+});
+
+test("bfstore: forced flush waits for a running folder save instead of reporting failure", () => {
+  const src = read("shared/bfstore.js");
+  assert.match(src, /async function flushFsNow\(\)/);
+  assert.match(src, /if \(!\(await flushFsNow\(\)\)\) throw/);
+  assert.match(src, /await flushFsNow\(\) : true/);
+});

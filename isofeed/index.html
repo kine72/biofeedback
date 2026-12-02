@@ -360,11 +360,11 @@ details.opts{margin-top:14px;border:1px solid var(--line);border-radius:12px;pad
 
 <script src="../shared/brand.js?v=10"></script>
 <script src="../shared/games.js?v=1"></script>
-<script src="../shared/bfstore.js?v=12"></script>
+<script src="../shared/bfstore.js?v=13"></script>
 <script>
 Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("isofeed",{lsMatch:k=>k.startsWith("isofeed_v1"),
  split:{"isofeed_v1":v=>{const o=JSON.parse(v);const items=[];(o.sessions||[]).forEach(x=>items.push({dir:"seances",id:x.id,date:x.date,data:x}));(o.evals||[]).forEach(x=>items.push({dir:"evaluations",id:x.id,date:x.date,data:x}));const main=Object.assign({},o);delete main.sessions;delete main.evals;return {main,items,dirs:["seances","evaluations"]};}},
- join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=16";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+ join:{"isofeed_v1":(main,items)=>{main.sessions=(items.seances||[]).sort((a,b)=>a.date-b.date);main.evals=(items.evaluations||[]).sort((a,b)=>a.date-b.date);return JSON.stringify(main);}}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=17";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
 </script>
 </body>
 </html>

@@ -77,7 +77,7 @@
       if (!(await flushIdb())) throw new Error("Enregistrement IndexedDB impossible : conservez une sauvegarde avant de quitter.");
       if (st.perm === "granted") {
         clearTimeout(fsTimer);
-        if (!(await flushFs())) throw new Error("Copie dans le dossier Biofeedback non confirmée.");
+        if (!(await flushFsNow())) throw new Error("Copie dans le dossier Biofeedback non confirmée.");
       }
       return true;
     }
@@ -107,6 +107,12 @@
   const safe = s => String(s).replace(/[^\w\-]+/g, "_").slice(0, 60);
 
   function scheduleFs(delay = 1500) { if (st.perm !== "granted") return; clearTimeout(fsTimer); fsTimer = setTimeout(flushFs, delay); }
+  /* écriture forcée (Quitter, arrière-plan) : si une sauvegarde tourne déjà, on l'attend puis on refait une passe,
+     au lieu de répondre « non confirmé » à tort */
+  async function flushFsNow() {
+    for (let i = 0; flushing && i < 60; i++) await new Promise(r => setTimeout(r, 50));
+    return flushFs();
+  }
   async function flushFs() {
     if (st.perm !== "granted" || st.hold) return true;
     if (flushing) { again = true; return false; }
@@ -273,10 +279,10 @@
   }
 
   window.BF = {
-    version: "11", boot, renderCard, pick, grant,
+    version: "12", boot, renderCard, pick, grant,
     flush: async () => {
       const idbOk = await flushIdb();
-      const folderOk = st.perm === "granted" ? await flushFs() : true;
+      const folderOk = st.perm === "granted" ? await flushFsNow() : true;
       return { idb: idbOk, folder: folderOk, ok: idbOk && folderOk };
     },
     ok: () => st.perm === "granted" && !st.lastErr, status: () => ({ ...st, handle: !!st.handle }), loadFromFolder
