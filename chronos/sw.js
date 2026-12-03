@@ -1,4 +1,4 @@
-const C="chronos-v7";
+const C="chronos-v8";
 const PREFIX="chronos-";const F=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","../shared/brand.css","../shared/logo.png","../shared/diag.js","../shared/update.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(F.map(f=>c.add(f).catch(()=>{})))));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(PREFIX)&&x!==C).map(x=>caches.delete(x)))));self.clients.claim()});

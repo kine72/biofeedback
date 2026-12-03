@@ -21,6 +21,7 @@
     car:{e:"🚗",n:"Voiture",d:"La voiture roule à la hauteur de la contraction. La route se décale autour du seuil (± 5 % par défaut) : monter ou relâcher un peu pour éviter les obstacles. Obstacles visibles 3 s à l'avance."},
     rfd:{e:"💥",n:"Explosivité",d:"5 essais : partir du repos et monter à 80 % le plus vite possible, puis relâcher complètement. Temps mesuré du début de la contraction jusqu'à 80 % (en ms)."},
     stab:{e:"📏",n:"Zone qui rétrécit",d:"Ligne blanche = seuil, lignes grises = zone autorisée qui se resserre au fil du temps. Rester dans la zone : stabilité de la contraction."},
+    hold:{e:"⏱",n:"Record de maintien",d:"Tenir au-dessus du seuil le plus longtemps possible. L'essai s'arrête après 1 s sous le seuil ; le temps passé sous le seuil n'est pas compté. Le record du patient est la ligne à battre."},
     sense:{e:"🙈",n:"Sens de la force",d:"La répétition est coupée en 3 tiers : avec retour visuel, sans retour (enregistré quand même), puis retour avec la courbe cachée révélée. Le patient a-t-il tenu sans voir ?"}
   };
 
@@ -140,5 +141,25 @@
       return{score:b.above,label:"sans retour : "+b.above+" % au-dessus du seuil (avec retour : "+a.above+" %) · écart moyen sans retour "+(b.err>0?"+":"")+b.err+" %",metrics:{avec_retour_pct:a.above,sans_retour_pct:b.above,retour_final_pct:c.above,ecart_sans_retour:b.err,seuil:thr}}};
     return G}
 
-  window.BFGames={INFO:INFO,create:function(id,o){o=o||{};return id==="car"?car(o):id==="rfd"?rfd(o):id==="stab"?stab(o):sense(o)}};
+  /* ---------------- ⏱ Record de maintien ---------------- */
+  function hold(o){var G=base("hold",o),thr=o.thr||70,best=o.best||0,grace=o.grace||1;G.hT=0;G.below=0;G.on=false;G.p=0;
+    G.tick=function(p){var dt=this.step(p);this.p=p;if(this.done)return;
+      if(p>=thr){this.on=true;this.hT+=dt;this.below=0;if(best&&this.hT>best&&!this.cel){this.cel=true;o.beep&&o.beep(1320,0.25);o.say&&o.say("Record battu")}}
+      else if(this.on){this.below+=dt;if(this.below>grace){this.done=true;o.beep&&o.beep(440,0.3)}}
+      if(this.hT>=600)this.done=true};
+    G.demo=function(){return this.t<3?5:this.t<26?thr+6+Math.sin(this.t*2)*3:thr-20};
+    G.draw=function(ctx,W,H){var ok=this.p>=thr,col=ok?C.ok:this.on?C.warn:C.mu;
+      var hh=header(ctx,W,H,"⏱ Record de maintien",this.hT.toFixed(1)+" s","seuil "+thr+" %"+(best?" · record "+best.toFixed(1)+" s":"")+" · arrêt après "+grace+" s sous le seuil");
+      var top=hh+Math.round(H*0.08);
+      text(ctx,this.hT.toFixed(1)+" s",W/2,top+H*0.16,Math.round(Math.min(H*0.24,W*0.18)),col,"center",800,W*0.7);
+      var m=!this.on?"Montez au-dessus de "+thr+" % et tenez !":ok?"TENEZ !":"Remontez ! ("+Math.max(0,grace-this.below).toFixed(1)+" s)";
+      text(ctx,m,W/2,top+H*0.32,Math.round(Math.max(18,H*0.05)),C.tx,"center",700,W*0.9);
+      var maxT=Math.max(30,best*1.25,this.hT*1.1),x0=W*0.08,x1=W*0.92,X=function(t){return x0+(x1-x0)*clamp(t/maxT,0,1)},bh=Math.max(26,H*0.07),by=top+H*0.44;
+      ctx.fillStyle=C.bg3;ctx.fillRect(x0,by,x1-x0,bh);ctx.fillStyle=col;ctx.fillRect(x0,by,Math.max(4,X(this.hT)-x0),bh);
+      if(best){ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(X(best),by-14);ctx.lineTo(X(best),by+bh+14);ctx.stroke();ctx.setLineDash([]);text(ctx,"Record "+best.toFixed(1)+" s",X(best),by-26,Math.round(Math.max(13,H*0.03)),"#fff","center",700)}
+      text(ctx,Math.round(this.p)+" % (seuil "+thr+" %)",W/2,Math.min(H-24,by+bh+H*0.1),Math.round(Math.max(14,H*0.04)),ok?C.ok:C.bad,"center",700)};
+    G.result=function(){var nb=best&&this.hT>best;return{score:Math.round(this.hT*10),label:this.hT.toFixed(1)+" s au-dessus de "+thr+" %"+(nb?" 🏆 record battu (ancien "+best.toFixed(1)+" s)":""),metrics:{temps_s:+this.hT.toFixed(1),seuil:thr,record_avant:best||null}}};
+    return G}
+
+  window.BFGames={INFO:INFO,create:function(id,o){o=o||{};return id==="car"?car(o):id==="rfd"?rfd(o):id==="stab"?stab(o):id==="hold"?hold(o):sense(o)}};
 })();

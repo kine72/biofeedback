@@ -77,3 +77,17 @@ test("bfstore: forced flush waits for a running folder save instead of reporting
   assert.match(src, /if \(!\(await flushFsNow\(\)\)\) throw/);
   assert.match(src, /await flushFsNow\(\) : true/);
 });
+
+test("lot du 03/12 : échelle, record de maintien, 50 Hz auto, balle horizontale", () => {
+  const myo = read("myofeed/app.js"), iso = read("isofeed/app.js"), g = read("shared/games.js"), chr = read("chronos/index.html");
+  assert.match(myo, /\["b-ech","Échelle 20-40-60-80 %/);
+  assert.match(myo, /function Z\(\)/);
+  assert.match(myo, /function fastOn\(\)/);
+  assert.match(myo, /maintien:\{e:"⏱"/);
+  assert.match(myo, /Montée au seuil/);
+  assert.match(iso, /echelle:"Échelle"/);
+  assert.match(iso, /id:"b-echelle"/);
+  assert.match(iso, /id==="hold"/);
+  assert.match(g, /id==="hold"\?hold\(o\)/);
+  assert.match(chr, /function mHzSet\(\)/);
+});

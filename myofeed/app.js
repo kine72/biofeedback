@@ -267,7 +267,13 @@ if(!settings.v2){ settings.goal="above"; settings.lo=70; settings.calTrials=1; s
 if(settings.seriesView==="simple") settings.seriesView="curve";
 if(!settings.v3view){ settings.seriesView="big"; settings.v3view=true; try{ store.set("settings",settings); }catch(_){} }
 if(settings.linkV!==2){ settings.link="serial"; settings.linkV=2; try{ store.set("settings",settings); }catch(_){} }
-const saveSettings=()=>store.set("settings",settings);
+const saveSettings=()=>store.set("settings",fastMode.prev?Object.assign({},settings,{rate:fastMode.prev}):settings);
+/* 50 Hz automatique pour l'explosivité : bascule pendant la séance, retour à la fréquence habituelle à la fin ; repli si le capteur n'envoie rien à 50 Hz */
+const fastMode={prev:0};
+async function fastOn(){ if(fastMode.prev||settings.rate>=50||!connected().some(s=>s.dev&&s.dev.start)) return; fastMode.prev=settings.rate; settings.rate=50; try{ await restartStreams(); }catch(_){ }
+  toast("Explosivité : acquisition passée à 50 Hz pour la séance");
+  setTimeout(async()=>{ if(!fastMode.prev) return; const s=connected()[0]; if(s&&s.measHz<20){ const pr=fastMode.prev; fastMode.prev=0; settings.rate=pr; try{ await restartStreams(); }catch(_){ } toast("50 Hz non reçu par le capteur : retour à "+pr+" Hz (temps interpolé)",5000); } },4500); }
+async function fastOff(){ if(!fastMode.prev) return; settings.rate=fastMode.prev; fastMode.prev=0; try{ await restartStreams(); }catch(_){ } }
 
 const demo = { on:false, pressing:false };
 const logLines=[];
@@ -353,7 +359,7 @@ async function onLost(i){ const s=S[i]; const port=s.dev?.port||s.lastPort; log(
   s.state="off"; s.msg="perdu"; renderChips();
   banner("Le muscleBAN ne répond plus. Vérifiez qu'il est allumé, puis :","err",[["Réessayer",()=>onLost(i)],["Choisir le capteur",()=>connectSensor(i)]]); }
 function afterReco(i){ if(series.running&&series.paused){ const restart=["hold","ctrl","end"].includes(series.lostPhase);
-    banner(restart?"Reconnecté ✓ La répétition coupée va recommencer.":"Reconnecté ✓","ok",[["▶ Reprendre",()=>{ if(restart&&series.phase===series.lostPhase){ series.tPhase=0; if(series.phase==="hold") series.cur={n:0,sum:0,peak:0,in:0,lo:settings.lo,hi:settings.hi}; series.buf=[]; } series.paused=false; hideBar(); }]]); }
+    banner(restart?"Reconnecté ✓ La répétition coupée va recommencer.":"Reconnecté ✓","ok",[["▶ Reprendre",()=>{ if(restart&&series.phase===series.lostPhase){ series.tPhase=0; if(series.phase==="hold") series.cur=newCur(); series.buf=[]; } series.paused=false; hideBar(); }]]); }
   else banner("Reconnecté ✓","ok",[],2500); }
 async function releaseAll(reason){ let any=false; for(let i=0;i<2;i++){ const s=S[i]; if(s.state==="on"&&s.dev&&s.dev.real){ s.intentional=true; await disconnectSensor(i); any=true; } }
   if(any){ log("Capteur libéré : "+reason); banner("Capteur libéré ("+reason+") : disponible pour l'autre tablette.","",[["↻ Reconnecter",reconnectLast]]); } }
@@ -519,7 +525,7 @@ new ResizeObserver(resize).observe($("#stage"));
 let mode="series";
 let curMax=110, lastGeo=null;
 function autoMax(){ let pk=0; const now=perf(); connected().forEach(s=>{ for(const h of s.hist){ if(now-h.t<10000&&h.p>pk) pk=h.p; } });
-  const ref=settings.goal==="reach"?settings.hi:settings.lo; const des=Math.max(60, ref+25, pk*1.15); curMax+= (des-curMax)*0.04; return curMax; }
+  const ref=Z().goal==="reach"?Z().hi:Z().lo; const des=Math.max(60, ref+25, pk*1.15); curMax+= (des-curMax)*0.04; return curMax; }
 const disp=[0,0];                 // valeurs affichées (interpolées)
 const particles=[];
 const fx={flash:0};
@@ -530,8 +536,12 @@ function drawParticles(dt){ for(let i=particles.length-1;i>=0;i--){ const p=part
 
 function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect(x,y,w,h,r); }
 function txt(s,x,y,size,color,align="center",weight=800){ ctx.font=weight+" "+size+"px system-ui,sans-serif"; ctx.fillStyle=color; ctx.textAlign=align; ctx.textBaseline="middle"; ctx.fillText(s,x,y); }
-function inTarget(p){ return settings.goal==="reach" ? (p>=settings.lo&&p<=settings.hi) : settings.goal==="above" ? p>=settings.lo : (p<=settings.lo); }
-function zoneColor(p){ if(settings.goal==="above") return p>=settings.lo?"#22c55e":"#f43f5e"; if(settings.goal==="below") return p<=settings.lo?"#22c55e":p<=settings.lo*1.5?"#f59e0b":"#f43f5e"; return p<settings.lo?"#f43f5e":p<=settings.hi?"#22c55e":"#f59e0b"; }
+/* Échelle : 4 paliers à 25, 50, 75 et 100 % du palier haut (settings.lo), zone ± 5 % ; Z() renvoie la cible du moment */
+function ladderLv(){ const L=settings.lo; return [0.25,0.5,0.75,1].map(f=>Math.round(L*f)); }
+function ladderStep(){ return series.running&&series.phase==="hold"?Math.min(3,Math.floor(series.tPhase/Math.max(1,settings.seriesHold)*4)):0; }
+function Z(){ if(settings.goal!=="ladder") return settings; const c=ladderLv()[ladderStep()], w=5; return {goal:"reach",lo:Math.max(1,c-w),hi:c+w,ladder:1}; }
+function inTarget(p){ return Z().goal==="reach" ? (p>=Z().lo&&p<=Z().hi) : Z().goal==="above" ? p>=Z().lo : (p<=Z().lo); }
+function zoneColor(p){ if(Z().goal==="above") return p>=Z().lo?"#22c55e":"#f43f5e"; if(Z().goal==="below") return p<=Z().lo?"#22c55e":p<=Z().lo*1.5?"#f59e0b":"#f43f5e"; return p<Z().lo?"#f43f5e":p<=Z().hi?"#22c55e":"#f59e0b"; }
 
 function updateLive(dt){
   const act=connected();
@@ -559,8 +569,8 @@ function drawGauge(dt){
   act.forEach((s,k)=>{
     const i=S.indexOf(s); const cx=W*(k+1)/(n+1); const x=cx-colW/2; const p=disp[i];
     // zone cible
-    if(settings.goal==="reach"){ ctx.fillStyle="#22c55e22"; rr(x-24,y(settings.hi),colW+48,y(settings.lo)-y(settings.hi),10); ctx.fill(); ctx.strokeStyle="#22c55e88"; ctx.setLineDash([6,6]); ctx.stroke(); ctx.setLineDash([]); }
-    else if(settings.goal==="above"){ ctx.fillStyle="#22c55e1c"; rr(x-24,top,colW+48,y(settings.lo)-top,10); ctx.fill(); }
+    if(Z().goal==="reach"){ ctx.fillStyle="#22c55e22"; rr(x-24,y(Z().hi),colW+48,y(Z().lo)-y(Z().hi),10); ctx.fill(); ctx.strokeStyle="#22c55e88"; ctx.setLineDash([6,6]); ctx.stroke(); ctx.setLineDash([]); }
+    else if(Z().goal==="above"){ ctx.fillStyle="#22c55e1c"; rr(x-24,top,colW+48,y(Z().lo)-top,10); ctx.fill(); }
     else { ctx.fillStyle="#22c55e1c"; rr(x-24,y(settings.lo),colW+48,bot-y(settings.lo),10); ctx.fill(); ctx.strokeStyle="#f43f5e99"; ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(x-24,y(settings.lo)); ctx.lineTo(x+colW+24,y(settings.lo)); ctx.stroke(); ctx.setLineDash([]); }
     // tube
     ctx.fillStyle="#0e1628"; rr(x,top,colW,gh,22); ctx.fill(); ctx.strokeStyle="#2a3a5c"; ctx.lineWidth=2; ctx.stroke();
@@ -575,8 +585,8 @@ function drawGauge(dt){
     if(live.inT[i]){ ctx.shadowColor=col; ctx.shadowBlur=30+Math.sin(perf()/150)*10; ctx.strokeStyle=col; ctx.lineWidth=4; rr(x,top,colW,gh,22); ctx.stroke(); ctx.shadowBlur=0; }
     // repères de zone par-dessus le tube
     ctx.lineWidth=3; ctx.strokeStyle="#22c55e"; ctx.setLineDash([10,6]);
-    if(settings.goal==="reach"){ [settings.lo,settings.hi].forEach(v=>{ ctx.beginPath(); ctx.moveTo(x-24,y(v)); ctx.lineTo(x+colW+24,y(v)); ctx.stroke(); }); txt(settings.lo+"–"+settings.hi+" %",x-30,(y(settings.lo)+y(settings.hi))/2,13,"#22c55e","right",700); }
-    else { ctx.strokeStyle=settings.goal==="above"?"#ffffff":"#f43f5e"; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x-24,y(settings.lo)); ctx.lineTo(x+colW+24,y(settings.lo)); ctx.stroke(); txt("seuil "+settings.lo+" %",x-30,y(settings.lo),14,settings.goal==="above"?"#ffffff":"#f43f5e","right",800); }
+    if(Z().goal==="reach"){ [Z().lo,Z().hi].forEach(v=>{ ctx.beginPath(); ctx.moveTo(x-24,y(v)); ctx.lineTo(x+colW+24,y(v)); ctx.stroke(); }); txt(Z().lo+"–"+Z().hi+" %",x-30,(y(Z().lo)+y(Z().hi))/2,13,"#22c55e","right",700); }
+    else { ctx.strokeStyle=Z().goal==="above"?"#ffffff":"#f43f5e"; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x-24,y(Z().lo)); ctx.lineTo(x+colW+24,y(Z().lo)); ctx.stroke(); txt("seuil "+Z().lo+" %",x-30,y(Z().lo),14,Z().goal==="above"?"#ffffff":"#f43f5e","right",800); }
     ctx.setLineDash([]);
     // pic
     const pk=live.peak[i]; ctx.strokeStyle="#fff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(x-10,y(pk)); ctx.lineTo(x+colW+10,y(pk)); ctx.stroke(); txt("pic "+pk.toFixed(0),x+colW+14,y(pk),12,"#cbd5e1","left",700);
@@ -600,15 +610,20 @@ function drawCurve(){
   ctx.strokeStyle="#25324e"; ctx.lineWidth=1;
   for(let p=0;p<=maxP;p+=20){ ctx.beginPath(); ctx.moveTo(L,y(p)); ctx.lineTo(R,y(p)); ctx.stroke(); txt(p+"%",L-8,y(p),12,"#5b6b8c","right",600); }
   for(let s=0;s<=curveWin;s+=Math.max(1,curveWin/10)){ txt("-"+s+" s",R-s/curveWin*(R-L),B+18,11,"#5b6b8c","center",600); }
-  if(settings.goal==="reach"){ ctx.fillStyle="#22c55e2e"; ctx.fillRect(L,y(settings.hi),R-L,y(settings.lo)-y(settings.hi)); }
-  else if(settings.goal==="above"){ ctx.fillStyle="#22c55e14"; ctx.fillRect(L,T,R-L,y(settings.lo)-T); ctx.strokeStyle="#ffffff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(L,y(settings.lo)); ctx.lineTo(R,y(settings.lo)); ctx.stroke(); txt("seuil "+settings.lo+" %",L+8,y(settings.lo)-12,14,"#ffffff","left",800); }
+  const ladderNow=settings.goal==="ladder"&&series.running&&series.phase==="hold"&&!curveFrozen.on;
+  const lt0=perf()-series.tPhase*1000, lseg=settings.seriesHold/4*1000, llv=ladderLv();
+  const zc=h=>{ if(!ladderNow) return zoneColor(h.p); const k=Math.floor((h.t-lt0)/lseg); if(k<0) return "#94a3b8"; return Math.abs(h.p-llv[Math.min(3,k)])<=5?"#22c55e":"#f43f5e"; };
+  if(ladderNow){ /* échelle : une bande par palier, à sa place dans le temps */ const t0=lt0, seg=lseg, lv=llv;
+    lv.forEach((c,k)=>{ const xa=Math.max(L,x(t0+k*seg)), xb=Math.min(R,x(t0+(k+1)*seg)); if(xb<=xa) return; ctx.fillStyle=k===ladderStep()?"#22c55e40":"#22c55e1c"; ctx.fillRect(xa,y(c+5),xb-xa,y(c-5)-y(c+5)); ctx.strokeStyle="#ffffff"+(k===ladderStep()?"":"66"); ctx.lineWidth=2; ctx.strokeRect(xa,y(c+5),xb-xa,y(c-5)-y(c+5)); }); }
+  else if(Z().goal==="reach"){ ctx.fillStyle="#22c55e2e"; ctx.fillRect(L,y(Z().hi),R-L,y(Z().lo)-y(Z().hi)); }
+  else if(Z().goal==="above"){ ctx.fillStyle="#22c55e14"; ctx.fillRect(L,T,R-L,y(Z().lo)-T); ctx.strokeStyle="#ffffff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(L,y(Z().lo)); ctx.lineTo(R,y(Z().lo)); ctx.stroke(); txt("seuil "+Z().lo+" %",L+8,y(Z().lo)-12,14,"#ffffff","left",800); }
   else { ctx.fillStyle="#22c55e14"; ctx.fillRect(L,y(settings.lo),R-L,B-y(settings.lo)); ctx.strokeStyle="#f43f5e88"; ctx.beginPath(); ctx.moveTo(L,y(settings.lo)); ctx.lineTo(R,y(settings.lo)); ctx.stroke(); }
   act.forEach(s=>{
     ctx.save(); ctx.beginPath(); ctx.rect(L,T-10,R-L,B-T+10); ctx.clip();
     ctx.strokeStyle=s.color; ctx.lineWidth=3; ctx.lineJoin="round"; ctx.beginPath(); let first=true, fx0=R, lx=R;
     for(const h of (curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist)){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;fx0=X;} else ctx.lineTo(X,Y); lx=X; }
     if(act.length===1){ ctx.save(); ctx.globalAlpha=0; ctx.stroke(); ctx.restore(); let pv=null,col=null; ctx.lineWidth=3.5;
-      const SRC=curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist; for(const h of SRC){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p),c=zoneColor(h.p); if(pv){ if(c!==col){ if(col) ctx.stroke(); ctx.beginPath(); ctx.strokeStyle=c; ctx.moveTo(pv[0],pv[1]); col=c; } ctx.lineTo(X,Y); } pv=[X,Y]; } if(col) ctx.stroke();
+      const SRC=curveFrozen.on?(curveFrozen.snap[s.id]||[]):s.hist; for(const h of SRC){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p),c=zc(h); if(pv){ if(c!==col){ if(col) ctx.stroke(); ctx.beginPath(); ctx.strokeStyle=c; ctx.moveTo(pv[0],pv[1]); col=c; } ctx.lineTo(X,Y); } pv=[X,Y]; } if(col) ctx.stroke();
       ctx.beginPath(); first=true; for(const h of SRC){ if(now-h.t>win) continue; const X=x(h.t),Y=y(h.p); if(first){ctx.moveTo(X,Y);first=false;} else ctx.lineTo(X,Y);} }
     else ctx.stroke();
     ctx.lineTo(lx,B); ctx.lineTo(fx0,B); ctx.closePath(); const g=ctx.createLinearGradient(0,T,0,B); g.addColorStop(0,s.color+"44"); g.addColorStop(1,s.color+"00"); ctx.fillStyle=g; ctx.fill();
@@ -617,7 +632,8 @@ function drawCurve(){
     txt(Math.round(disp[i])+"%",R-14,y(disp[i])-22,22,zoneColor(disp[i]),"right");
   });
   // bornes au premier plan
-  const lines=settings.goal==="reach"?[settings.hi,settings.lo]:[settings.lo];
+  const lines=Z().goal==="reach"?[Z().hi,Z().lo]:[Z().lo];
+  if(ladderNow){ txt("palier "+(ladderStep()+1)+"/4 : "+ladderLv()[ladderStep()]+" % ± 5",L+8,T+8,15,"#ffffff","left",800); return; }
   lines.forEach(v=>{ const Y=y(v); ctx.strokeStyle="#ffffff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(L,Y); ctx.lineTo(R,Y); ctx.stroke();
     ctx.fillStyle="#0b1220"; rr(4,Y-12,L-8,24,6); ctx.fill(); txt(Math.round(v)+" %",L-8,Y,13,"#ffffff","right",800); });
 }
@@ -707,19 +723,19 @@ function drawSeriesFb(dt,v){ const s=connected()[0], i=S.indexOf(s), p=disp[i], 
   const key=series.k+"|"+v;
   if(!series.repFb||series.repFb.key!==key){ const G=BFGames.create(v,{thr:settings.lo,amp:5,dur:settings.seriesHold,lvl:game.lvl||2,endW:4,word:"Contractez",beep:(f,d)=>audio.beep(f,d)}); G.t=series.tPhase; G.key=key; G.view=v; series.repFb=G; }
   if(live) series.repFb.tick(pRawMyo(s)); ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H); series.repFb.draw(ctx,W,H); }
-const BASE_PROTOS=[["b-rio","Rio 5 × 45 s / 90 s",{seriesReps:5,seriesHold:45,seriesRest:90,seriesSets:1,goal:"above",lo:70}],["b-iso","Isométrique force 5 × 6 s",{seriesReps:5,seriesHold:6,seriesRest:60,seriesSets:1,goal:"above",lo:85}],["b-rep","Repeaters 7/3 · 3 séries",{seriesReps:6,seriesHold:7,seriesRest:3,seriesSets:3,seriesSetRest:180,goal:"above",lo:60}],["b-end","Endurance 3 × 30 s",{seriesReps:3,seriesHold:30,seriesRest:60,seriesSets:1,goal:"above",lo:40}],["b-ctl","Contrôle 10-30 %",{seriesReps:4,seriesHold:30,seriesRest:30,seriesSets:1,goal:"reach",lo:10,hi:30}],["b-exp","Explosivité 5 × 3 s",{seriesReps:5,seriesHold:3,seriesRest:30,seriesSets:1,goal:"above",lo:80}]].map(([id,name,o])=>Object.assign({id,name,base:1},o));
-const PKEYS=["seriesReps","seriesHold","seriesRest","seriesSets","seriesSetRest","goal","lo","hi","seriesView"];
+const BASE_PROTOS=[["b-rio","Rio 5 × 45 s / 90 s",{seriesReps:5,seriesHold:45,seriesRest:90,seriesSets:1,goal:"above",lo:70}],["b-iso","Isométrique force 5 × 6 s",{seriesReps:5,seriesHold:6,seriesRest:60,seriesSets:1,goal:"above",lo:85}],["b-rep","Repeaters 7/3 · 3 séries",{seriesReps:6,seriesHold:7,seriesRest:3,seriesSets:3,seriesSetRest:180,goal:"above",lo:60}],["b-end","Endurance 3 × 30 s",{seriesReps:3,seriesHold:30,seriesRest:60,seriesSets:1,goal:"above",lo:40}],["b-ctl","Contrôle 10-30 %",{seriesReps:4,seriesHold:30,seriesRest:30,seriesSets:1,goal:"reach",lo:10,hi:30}],["b-exp","Explosivité 5 × 3 s",{seriesReps:5,seriesHold:3,seriesRest:30,seriesSets:1,goal:"above",lo:80,fast:true}],["b-ech","Échelle 20-40-60-80 % · 4 × 20 s",{seriesReps:4,seriesHold:20,seriesRest:60,seriesSets:1,goal:"ladder",lo:80}]].map(([id,name,o])=>Object.assign({id,name,base:1},o));
+const PKEYS=["seriesReps","seriesHold","seriesRest","seriesSets","seriesSetRest","goal","lo","hi","seriesView","fast"];
 function userProtos(){ return store.get("protocols",[]); }
 function allProtos(){ return BASE_PROTOS.concat(userProtos()); }
-function applyProto(id){ const x=allProtos().find(q=>q.id===id); if(!x||series.running) return; PKEYS.forEach(k=>{ if(x[k]!=null) settings[k]=x[k]; }); settings.protoId=id; saveSettings(); renderAside(); showAdj(); toast("Protocole : "+x.name); }
-function protoLine(x){ return (x.seriesSets>1?x.seriesSets+" séries × ":"")+x.seriesReps+" × "+x.seriesHold+" s · repos "+x.seriesRest+" s · "+(x.goal==="reach"?"zone "+x.lo+"–"+x.hi+" %":x.goal==="below"?"sous "+x.lo+" %":"seuil "+x.lo+" %"); }
+function applyProto(id){ const x=allProtos().find(q=>q.id===id); if(!x||series.running) return; settings.fast=false; PKEYS.forEach(k=>{ if(x[k]!=null) settings[k]=x[k]; }); settings.protoId=id; saveSettings(); renderAside(); showAdj(); toast("Protocole : "+x.name); }
+function protoLine(x){ return (x.seriesSets>1?x.seriesSets+" séries × ":"")+x.seriesReps+" × "+x.seriesHold+" s · repos "+x.seriesRest+" s · "+(x.goal==="reach"?"zone "+x.lo+"–"+x.hi+" %":x.goal==="ladder"?"échelle "+[0.25,0.5,0.75,1].map(f=>Math.round(x.lo*f)).join("-")+" % (± 5)":x.goal==="below"?"sous "+x.lo+" %":"seuil "+x.lo+" %")+(x.fast?" · 50 Hz auto":""); }
 let protoEdit=null;
 function renderProtos(){ const el=$("#bilan"); const U=userProtos();
   let h=(window.BRAND?BRAND.htmlHeader():"")+`<h2>Protocoles</h2><p class="muted">Les protocoles de base sont verrouillés : dupliquez-les pour les modifier. « Utiliser » charge le protocole dans la Séance.</p><div class="act"><button class="primary" id="pSaveCur">💾 Enregistrer les réglages actuels de la séance comme protocole</button></div>`;
   allProtos().forEach(x=>{ h+=`<div class="act"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${esc(x.name)}</b> ${x.base?'<span class="pill">🔒 base</span>':'<span class="pill">perso</span>'}<div class="small muted">${protoLine(x)}</div></div>
       <button data-pu="${x.id}">Utiliser</button><button data-pd="${x.id}">Dupliquer</button>${x.base?"":`<button data-pe="${x.id}">Modifier</button><button class="danger" data-px="${x.id}">✕</button>`}</div>`;
     if(protoEdit===x.id){ h+=`<div class="row" style="margin-top:8px"><div><label>Nom</label><input id="peName" value="${esc(x.name)}"></div></div><div class="row">${[["seriesReps","Rép./série",1,30],["seriesSets","Séries",1,10],["seriesHold","Maintien (s)",1,300],["seriesRest","Repos (s)",1,600],["seriesSetRest","Repos entre séries (s)",5,900],["lo","Seuil / bas de zone (%)",1,150],["hi","Haut de zone (%)",2,160]].map(([k,l,mi,ma])=>`<div><label>${l}</label><input type="number" data-pk="${k}" min="${mi}" max="${ma}" value="${x[k]??""}"></div>`).join("")}</div>
-      <label>Objectif</label><select id="peGoal">${[["above","Au-dessus du seuil"],["reach","Dans une zone"],["below","Sous un seuil (relâchement)"]].map(([v,l])=>`<option value="${v}" ${x.goal===v?"selected":""}>${l}</option>`).join("")}</select>
+      <label>Objectif</label><select id="peGoal">${[["above","Au-dessus du seuil"],["reach","Dans une zone"],["ladder","Échelle (4 paliers jusqu'au seuil)"],["below","Sous un seuil (relâchement)"]].map(([v,l])=>`<option value="${v}" ${x.goal===v?"selected":""}>${l}</option>`).join("")}</select>
       <div class="row" style="margin-top:8px"><button id="peCancel">Annuler</button><button class="primary" id="peOk">Enregistrer</button></div>`; }
     h+=`</div>`; });
   el.innerHTML=h;
@@ -733,6 +749,7 @@ function renderProtos(){ const el=$("#bilan"); const U=userProtos();
   const cc=$("#peCancel"); if(cc) cc.onclick=()=>{ protoEdit=null; renderProtos(); }; }
 /* ---- Séries (protocole contraction / repos) ---- */
 const PRESETS=[["Rio 5×45 s / 90 s",{seriesReps:5,seriesHold:45,seriesRest:90,seriesSets:1,goal:"above",lo:70}],["Isométrique 5×6 s",{seriesReps:5,seriesHold:6,seriesRest:60,seriesSets:1,goal:"above",lo:85}],["Repeaters 7/3 · 3 séries",{seriesReps:6,seriesHold:7,seriesRest:3,seriesSets:3,seriesSetRest:180,goal:"above",lo:60}],["Endurance 3×30 s",{seriesReps:3,seriesHold:30,seriesRest:60,seriesSets:1,goal:"above",lo:40}],["Contrôle 10-30 %",{seriesReps:4,seriesHold:30,seriesRest:30,seriesSets:1,goal:"reach",lo:10,hi:30}]];
+const newCur=()=>({n:0,sum:0,peak:0,in:0,lo:settings.lo,hi:settings.hi,st:[0,1,2,3].map(()=>({n:0,sum:0,in:0}))});
 const series={ running:false, paused:false, phase:"idle", rep:0, k:0, set:1, tPhase:0, phaseDur:0, cur:null, reps:[], controls:[], buf:[], goodT:0, health:1 };
 const totalReps=()=>settings.seriesReps*(settings.seriesSets||1);
 function startSeries(){ if(!connected().length){ toast("Connectez un capteur (ou le mode démo)."); return; }
@@ -741,12 +758,16 @@ function startSeries(){ if(!connected().length){ toast("Connectez un capteur (ou
   recorder.begin("series","Séries "+(settings.seriesSets>1?settings.seriesSets+"×":"")+settings.seriesReps+"×"+settings.seriesHold+" s",{lo:settings.lo,hi:settings.hi,hold:settings.seriesHold,rest:settings.seriesRest,sets:settings.seriesSets,goal:settings.goal});
   game.sets=1; game.lvl=game.lvl||2; game.clouds=game.clouds||[]; game.stars=[];
   if(settings.startCmv){ series.phase="startgate"; series.phaseDur=1e9; }
+  if(settings.fast) fastOn();
   warnShortMyo(); savePatientSetup(); saveDraft(); renderAside(); }
-function stopSeries(done){ if(!series.running) return; series.running=false; series.paused=false; series.phase="done";
+function stopSeries(done){ if(!series.running) return; series.running=false; series.paused=false; series.phase="done"; const hzRun=settings.rate; fastOff();
   const r=series.reps, n=r.length||1; const avg=k=>r.reduce((a,x)=>a+x[k],0)/n;
   const sum={reps:r.length, pic_moyen:avg("peak").toFixed(0)+" %", moyenne_maintien:avg("mean").toFixed(0)+" %", temps_en_cible:avg("inT").toFixed(0)+" %", reussies:r.filter(x=>x.ok).length+"/"+r.length};
   if(series.endCmv) sum.cmv_fin_vs_depart=(series.endCmv.pct-100>0?"+":"")+(series.endCmv.pct-100).toFixed(0)+" %";
   if(series.lostDuring) sum.coupures_bluetooth=series.lostDuring;
+  { const ms=r.map(x=>x.ms_seuil).filter(v=>v!=null); if(ms.length&&settings.fast){ sum.montee_moyenne=Math.round(ms.reduce((a,v)=>a+v,0)/ms.length)+" ms"; sum.montee_meilleure=Math.min(...ms)+" ms"; } }
+  if(settings.goal==="ladder"&&r.length){ const lv=ladderLv(); sum.paliers=lv.map((c,k)=>c+" % : "+Math.round(r.reduce((a,x)=>a+(x.paliers?x.paliers[k].inT:0),0)/r.length)+" %").join(" · "); }
+  if(hzRun>=50) sum.frequence=hzRun+" Hz";
   const a=recorder.end(sum);
   if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; }
   store.set("session",recorder.activities); store.set("draft",null);
@@ -766,6 +787,7 @@ function seriesTick(dt){
   const left=series.phaseDur-series.tPhase;
   if(left<=3 && Math.ceil(left)!==series.lastBeep && left>0){ series.lastBeep=Math.ceil(left); if(!["hold","ctrl","end","start"].includes(series.phase)) audio.beep(660,0.08); }
   if(series.phase==="hold"){ const c=series.cur; c.n++; c.sum+=p; c.peak=Math.max(c.peak,p); const it=inTarget(p); if(it) c.in++;
+    if(settings.goal==="ladder"&&c.st){ const k=ladderStep(), q=c.st[k], tk=series.tPhase-k*settings.seriesHold/4; if(tk>0.8){ q.n++; q.sum+=p; if(it) q.in++; } }
     if(series.tPhase>0.8){ if(it) series.goodT+=dt; series.health=clamp(series.health+(it?0.9:-0.35)*dt,0,1); }
     if(inTarget(disp[i])!==series.lastIn){ series.lastIn=inTarget(disp[i]); if(series.lastIn) audio.enter(); } }
   if(series.phase==="ctrl"||series.phase==="end"||series.phase==="start") series.buf.push({t:perf(),mv:s.mv});
@@ -776,10 +798,11 @@ function seriesTick(dt){
   if((ph==="rest"||ph==="setrest")&&series.ctrlDue){ series.ctrlDue=false; setPhase("ctrlprep",3); return; }
   if(ph==="prep"||ph==="rest"||ph==="setrest"){
     series.k++; series.rep=series.k; series.set=Math.floor((series.k-1)/settings.seriesReps)+1;
-    setPhase("hold",settings.seriesHold); series.cur={n:0,sum:0,peak:0,in:0,lo:settings.lo,hi:settings.hi}; audio.tone(988,0.3,"triangle",0.2);
+    setPhase("hold",settings.seriesHold); series.cur=newCur(); audio.tone(988,0.3,"triangle",0.2);
     game.score=0; game.spawned=0; game._sp=0; game.stars=[]; game.side=0; game.sideT=0; game.tot=0; game.inT=0;
   } else if(ph==="hold"){
-    const c=series.cur; const rep={rep:series.k, set:series.set, seuil:c.lo, peak:+c.peak.toFixed(1), mean:+(c.sum/Math.max(1,c.n)).toFixed(1), inT:+(c.in/Math.max(1,c.n)*100).toFixed(0)}; rep.ok=rep.inT>=60; if(c.on!=null&&c.reach!=null) rep.ms_seuil=Math.round((c.reach-c.on)*1000);
+    const c=series.cur; const rep={rep:series.k, set:series.set, seuil:c.lo, peak:+c.peak.toFixed(1), mean:+(c.sum/Math.max(1,c.n)).toFixed(1), inT:+(c.in/Math.max(1,c.n)*100).toFixed(0)}; rep.ok=rep.inT>=60; if(Z().goal==="above"&&c.on!=null&&c.reach!=null) rep.ms_seuil=Math.round((c.reach-c.on)*1000);
+    if(settings.goal==="ladder"&&c.st){ const lv=ladderLv(); rep.paliers=c.st.map((q,k)=>({cible:lv[k],moy:+(q.sum/Math.max(1,q.n)).toFixed(1),inT:Math.round(q.in/Math.max(1,q.n)*100)})); rep.seuil=lv.join("-"); }
     if(series.repFb&&series.repFb.key===series.k+"|"+series.repFb.view){ try{ rep.fb={vue:series.repFb.view,...series.repFb.result().metrics}; }catch(_){} }
     else if(settings.seriesView==="ballon") rep.fb={vue:"ballon",etoiles:game.score||0,apparues:game.spawned||0};
     series.reps.push(rep); saveDraft();
@@ -830,7 +853,7 @@ function drawEndGate(){ const s=connected()[0], i=S.indexOf(s), p=disp[i], ref=s
     const l2=(e.val*1000).toFixed(0)+" µV contre "+(ref*1000).toFixed(0)+" µV au départ"; txt(l2,W/2,H*0.6,fitTxt(l2,W*0.9,Math.round(H*0.045),600),"#e8eefc","center",600);
     const l3="Essais : "+e.trials.map(v=>(v*1000).toFixed(0)).join(" / ")+" µV · la meilleure est gardée"; txt(l3,W/2,H*0.7,fitTxt(l3,W*0.9,Math.round(H*0.035),500),"#8c9bbd","center",500);
     {const h="« ↻ Refaire » ou « ✓ Valider » en bas";txt(h,W/2,H*0.82,fitTxt(h,W*0.7,Math.round(Math.max(13,H*0.03)),500),"#8c9bbd","center",500);} } }
-function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(settings.goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="startgate"?"CMV de départ : prêt ?":ph==="start"?"CMV de départ : POUSSEZ !":ph==="startres"?"CMV de départ : résultat":ph==="endgate"?"CMV de fin : prêt ?":ph==="endres"?"CMV de fin : résultat":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?(series.ctrlDue?"REPOS (série) · puis CMV":"REPOS (série)"):(series.ctrlDue?"REPOS · puis CMV de contrôle":"REPOS"); }
+function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(Z().goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="startgate"?"CMV de départ : prêt ?":ph==="start"?"CMV de départ : POUSSEZ !":ph==="startres"?"CMV de départ : résultat":ph==="endgate"?"CMV de fin : prêt ?":ph==="endres"?"CMV de fin : résultat":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?(series.ctrlDue?"REPOS (série) · puis CMV":"REPOS (série)"):(series.ctrlDue?"REPOS · puis CMV de contrôle":"REPOS"); }
 function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
   if(series.running&&["endgate","endres","startgate","startres"].includes(series.phase)){ drawEndGate(); return; }
@@ -855,12 +878,12 @@ function drawSeries(dt){
   ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,inner,0,7); ctx.clip();
   ctx.fillStyle="#0e1628"; ctx.fillRect(cx-inner,cy-inner,inner*2,inner*2);
   const Yp=v=>cy+inner-clamp(v,0,maxP)/maxP*inner*2; const yy=Yp(p);
-  if(settings.goal==="reach"){ const y1=Yp(settings.hi), y2=Yp(settings.lo); ctx.fillStyle="#22c55e22"; ctx.fillRect(cx-inner,y1,inner*2,y2-y1); }
-  else if(settings.goal==="above"){ const y2=Yp(settings.lo); ctx.fillStyle="#22c55e1c"; ctx.fillRect(cx-inner,cy-inner,inner*2,y2-(cy-inner)); }
+  if(Z().goal==="reach"){ const y1=Yp(Z().hi), y2=Yp(Z().lo); ctx.fillStyle="#22c55e22"; ctx.fillRect(cx-inner,y1,inner*2,y2-y1); }
+  else if(Z().goal==="above"){ const y2=Yp(Z().lo); ctx.fillStyle="#22c55e1c"; ctx.fillRect(cx-inner,cy-inner,inner*2,y2-(cy-inner)); }
   else { const y2=Yp(settings.lo); ctx.fillStyle="#22c55e18"; ctx.fillRect(cx-inner,y2,inner*2,cy+inner-y2); }
   const g=ctx.createLinearGradient(0,cy+inner,0,yy); g.addColorStop(0,s.color); g.addColorStop(1,zoneColor(p)); ctx.fillStyle=g;
   ctx.beginPath(); ctx.moveTo(cx-inner,yy); for(let x=-inner;x<=inner;x+=6) ctx.lineTo(cx+x,yy+Math.sin(x/20+perf()/220)*5); ctx.lineTo(cx+inner,cy+inner); ctx.lineTo(cx-inner,cy+inner); ctx.fill();
-  if(settings.goal!=="reach"){ ctx.strokeStyle="#fff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(cx-inner,Yp(settings.lo)); ctx.lineTo(cx+inner,Yp(settings.lo)); ctx.stroke(); }
+  if(Z().goal!=="reach"){ ctx.strokeStyle="#fff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(cx-inner,Yp(Z().lo)); ctx.lineTo(cx+inner,Yp(Z().lo)); ctx.stroke(); }
   ctx.restore();
   txt(phaseLabel(),cx,cy-R*0.32,Math.max(22,R*0.15),"#e8eefc");
   if(series.running) txt(Math.ceil(series.phaseDur-series.tPhase)+"",cx,cy+R*0.05,R*0.5,"#ffffff");
@@ -889,29 +912,29 @@ function drawSeriesBig(v){
     fitTxt(lab,W*0.9,Math.round(H*0.06),700); txt(lab,W/2,H*0.26,Math.round(fitTxt(lab,W*0.9,Math.round(H*0.06),700)),"#8c9bbd","center",700);
     txt(t,W/2,H*0.52,Math.round(Math.min(H*0.36,W*0.28)),ph==="ctrl"||ph==="end"?"#fde047":"#ffffff");
     const last=series.reps[series.reps.length-1];
-    if(last&&(ph==="rest"||ph==="setrest")){ const m="Rép. "+last.rep+" : "+last.inT+" % du temps "+(settings.goal==="above"?"au-dessus du seuil":"dans la cible")+" · pic "+Math.round(last.peak)+" %"; txt(m,W/2,H*0.8,fitTxt(m,W*0.92,Math.round(H*0.04)),last.ok?"#22c55e":"#f59e0b","center",600); }
+    if(last&&(ph==="rest"||ph==="setrest")){ const m="Rép. "+last.rep+" : "+last.inT+" % du temps "+(Z().goal==="above"?"au-dessus du seuil":"dans la cible")+" · pic "+Math.round(last.peak)+" %"; txt(m,W/2,H*0.8,fitTxt(m,W*0.92,Math.round(H*0.04)),last.ok?"#22c55e":"#f59e0b","center",600); }
     if(ph==="ctrl"||ph==="end"){ txt("Contraction maximale !",W/2,H*0.8,Math.round(H*0.05),"#fde047"); }
     return; }
-  const ok=inTarget(p), col=zoneColor(p), thr=settings.goal==="reach"?settings.lo:settings.lo;
+  const ok=inTarget(p), col=zoneColor(p), thr=Z().goal==="reach"?Z().lo:Z().lo;
   if(v==="simple"){
     const x0=W*0.05,x1=W*0.95,h=H*0.42,y0=H*0.14; ctx.fillStyle="#16213a"; ctx.fillRect(x0,y0,x1-x0,h);
-    if(settings.goal==="reach"){ const a=x0+(x1-x0)*settings.lo/maxP,b=x0+(x1-x0)*settings.hi/maxP; ctx.fillStyle="#22c55e22"; ctx.fillRect(a,y0,b-a,h); }
+    if(Z().goal==="reach"){ const a=x0+(x1-x0)*Z().lo/maxP,b=x0+(x1-x0)*Z().hi/maxP; ctx.fillStyle="#22c55e22"; ctx.fillRect(a,y0,b-a,h); }
     ctx.fillStyle=col; ctx.fillRect(x0,y0,(x1-x0)*clamp(p,0,maxP)/maxP,h);
     const xt=x0+(x1-x0)*clamp(thr,0,maxP)/maxP; ctx.fillStyle="#fff"; ctx.fillRect(xt-3,y0-12,6,h+24);
     txt(Math.round(p)+" %",W/2,y0+h/2,Math.round(Math.min(h*0.62,(x1-x0)*0.22)),ok?"#04201c":"#ffffff");
     subBig(W/2,y0+h+H*0.07,left,work); return; }
   const gw=Math.max(36,W*0.05),gx=W*0.05,top=H*0.1,bot=H*0.92; const Y=q=>bot-clamp(q,0,maxP)/maxP*(bot-top);
   ctx.fillStyle="#16213a"; ctx.fillRect(gx,top,gw,bot-top);
-  if(settings.goal==="reach"){ ctx.fillStyle="#22c55e33"; ctx.fillRect(gx,Y(settings.hi),gw,Y(settings.lo)-Y(settings.hi)); }
+  if(Z().goal==="reach"){ ctx.fillStyle="#22c55e33"; ctx.fillRect(gx,Y(Z().hi),gw,Y(Z().lo)-Y(Z().hi)); }
   ctx.fillStyle=col; ctx.fillRect(gx,Y(p),gw,bot-Y(p));
-  ctx.fillStyle="#fff"; ctx.fillRect(gx-6,Y(thr)-2,gw+12,4); txt(settings.goal==="below"?"plafond":"seuil",gx+gw+10,Y(thr),Math.max(12,H*0.032),"#8c9bbd","left",600);
+  ctx.fillStyle="#fff"; ctx.fillRect(gx-6,Y(thr)-2,gw+12,4); txt(Z().goal==="below"?"plafond":"seuil",gx+gw+10,Y(thr),Math.max(12,H*0.032),"#8c9bbd","left",600);
   if(series.cur&&series.cur.peak){ const yp=Y(series.cur.peak); ctx.strokeStyle="#8c9bbd"; ctx.setLineDash([6,5]); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(gx-4,yp); ctx.lineTo(gx+gw+4,yp); ctx.stroke(); ctx.setLineDash([]); txt("pic",gx+gw+10,yp,Math.max(12,H*0.032),"#8c9bbd","left",600); }
   const cx=gx+gw+(W-gx-gw)/2, size=Math.round(Math.min(H*0.4,W*0.24));
   ctx.font="800 "+size+"px system-ui,sans-serif"; const num=Math.round(p)+""; const wN=ctx.measureText(num).width;
   txt(num,cx,H*0.36,size,col); txt("%",cx+wN/2+size*0.05,H*0.36+size*0.12,Math.round(size*0.36),col,"left");
   subBig(cx,H*0.62,left,work);
 }
-function subBig(x,y,left,work){ const size=Math.round(Math.max(14,H*0.045)); const parts=[(settings.goal==="reach"?"cible "+settings.lo+"–"+settings.hi:settings.goal==="below"?"rester sous "+settings.lo:"seuil "+settings.lo)+" %"];
+function subBig(x,y,left,work){ const size=Math.round(Math.max(14,H*0.045)); const parts=[(settings.goal==="ladder"?"palier "+(ladderStep()+1)+"/4 · ":"")+(Z().goal==="reach"?"cible "+Z().lo+"–"+Z().hi:Z().goal==="below"?"rester sous "+Z().lo:"seuil "+Z().lo)+" %"];
   const s=connected()[0]; if(s) parts.push((s.mv*1000).toFixed(0)+" µV");
   txt(parts.join(" · "),x,y,size,"#8c9bbd","center",500);
   if(work){ txt(left>=10?String(Math.ceil(left)):left.toFixed(1),x,y+size*2.3,Math.round(size*2.4),"#ffffff"); txt("s restantes",x,y+size*3.9,Math.round(size*0.8),"#8c9bbd","center",500); } }
@@ -942,7 +965,7 @@ function drawGardenS(dt,st){ st=st||series; const s=connected()[0], p=disp[S.ind
 
 function adjust(dv){ if(settings.goal==="reach"){ settings.lo=clamp(settings.lo+dv,1,150); settings.hi=clamp(settings.hi+dv,settings.lo+2,160); } else settings.lo=clamp(settings.lo+dv,1,150); saveSettings(); showAdj(); try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
   const r=$("#rlo"); if(r){ r.value=settings.lo; const v=$("#vlo"); if(v) v.textContent=settings.lo; } const r2=$("#rhi"); if(r2){ r2.value=settings.hi; const v2=$("#vhi"); if(v2) v2.textContent=settings.hi; } }
-function showAdj(){ const show=connected().length&&!(series.running&&["endgate","endres","endprep","end","startgate","start","startres"].includes(series.phase))&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
+function showAdj(){ const show=connected().length&&!(mode==="calib"&&game.running&&game.id==="maintien")&&!(series.running&&["endgate","endres","endprep","end","startgate","start","startres"].includes(series.phase))&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
 $("#adjM").onclick=()=>adjust(-5); $("#adjP").onclick=()=>adjust(5);
 cv.addEventListener("pointerdown",e=>{ if(!connected().length||!lastGeo||!["gauge","curve"].includes(mode)) return; const r=cv.getBoundingClientRect(), y=e.clientY-r.top, g=lastGeo; if(y<g.top-10||y>g.bot+10) return;
   const pc=Math.round(((g.bot-y)/(g.bot-g.top)*g.maxP)/5)*5; if(settings.goal==="reach"){ const w=settings.hi-settings.lo; settings.lo=clamp(pc-Math.round(w/2),1,150); settings.hi=settings.lo+w; } else settings.lo=clamp(pc,1,150); adjust(0); });
@@ -966,6 +989,7 @@ const GAMES={
   cibles:{e:"🎯",n:"Cibles",dur:1,d:"Une cible apparaît à un niveau au hasard : l'atteindre et tenir 1 s. Dosage fin de l'activation."},
   reflexe:{e:"⚡",n:"Réflexe",d:"Écran vert = contracter le plus vite possible. 5 essais : temps de réaction EMG, faux départs détectés."},
   record:{e:"🏆",n:"Battre son record",d:"3 contractions maximales de 4 s avec la ligne du record du patient à dépasser."},
+  maintien:{e:"⏱",n:"Record de maintien",d:"Tenir au-dessus du seuil le plus longtemps possible. L'essai s'arrête après 1 s sous le seuil ; le temps passé sous le seuil n'est pas compté. Le record du patient est la ligne à battre."},
   bougie:{e:"🕯️",n:"Bougie zen",dur:1,d:"Relâchement : la flamme grandit tant que l'activation reste très basse, et vacille au moindre recrutement. Trapèze supérieur, co-contractions parasites."},
   bascule:{e:"⚖️",n:"Bascule A/B",two:1,dur:1,d:"Avec 2 capteurs : activer le muscle désigné et garder l'autre au repos, puis inverser. Agoniste/antagoniste, VMO/VL, dissociation."}
 };
@@ -982,6 +1006,7 @@ function startGame(){ const act=connected(); if(!act.length){ toast("Connectez u
   if(game.id==="cibles") newTarget();
   if(game.id==="reflexe"){ game.phase="ready"; game.phaseT=0; game.wait=1.5+Math.random()*3; }
   if(game.id==="record"){ game.phase="prep"; game.phaseT=0; game.trial=0; }
+  if(game.id==="maintien"){ Object.assign(game,{hT:0,below:0,on:false,thr:settings.holdThr||70,hBest:store.get("hold."+(($("#patient").value||"_").trim().toLowerCase()),0)}); }
   game.ext=G.ext?mkExt():null;
   recorder.begin("game","Jeu — "+G.n+" (niv. "+game.lvl+")",{lo:settings.lo,hi:settings.hi,goal:settings.goal}); renderAside(); }
 function gameResult(){ const G=GAMES[game.id]; let label="", score=0;
@@ -992,6 +1017,7 @@ function gameResult(){ const G=GAMES[game.id]; let label="", score=0;
   else if(game.id==="cibles"){ score=game.score; label=score+" cibles en "+game.dur+" s"; }
   else if(game.id==="reflexe"){ const ok=game.trials.filter(x=>!x.fault); const m=ok.length?ok.reduce((a,x)=>a+x.rt,0)/ok.length:0; score=m?Math.round(10000-m):0; label=m?Math.round(m)+" ms en moyenne ("+ok.length+"/"+game.trials.length+" valides)":"aucun essai valide"; }
   else if(game.id==="record"){ score=Math.round(game.rec); label=Math.round(game.rec)+" % CMV"+(game.rec>game.best&&game.best?" 🏆 record battu":""); if(game.rec>game.best) store.set("rec."+(($("#patient").value||"_").trim().toLowerCase()),game.rec); }
+  else if(game.id==="maintien"){ score=Math.round(game.hT*10); const nb=game.hT>game.hBest; label=game.hT.toFixed(1)+" s au-dessus de "+game.thr+" %"+(nb&&game.hBest?" 🏆 record battu (ancien "+game.hBest.toFixed(1)+" s)":""); if(nb) store.set("hold."+(($("#patient").value||"_").trim().toLowerCase()),+game.hT.toFixed(1)); }
   else if(game.id==="bougie"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps relâché (sous "+relaxThr()+" %)"; }
   else if(game.id==="bascule"){ score=Math.round(pc); label=pc.toFixed(0)+" % du temps bien dissocié"; }
   else if(G.ext&&game.ext){ const r=game.ext.result(); score=r.score; label=r.label; game.lastMetrics=r.metrics; }
@@ -1001,7 +1027,7 @@ function endGame(done){ if(!game.running) return; game.running=false; const G=GA
   game.ended={label,lvl:game.lvl}; if(mode==="calib"&&label) toast(G.e+" "+G.n+" : "+label,5000);
   if(done||(G.dur&&game.t>game.dur*0.5)){ recorder.end({resultat:label,niveau:game.lvl}); const sc=store.get(scoreKey(),{}); if(!sc[game.id]||score>sc[game.id].score){ sc[game.id]={score,label}; store.set(scoreKey(),sc); } }
   else recorder.cur=null;
-  if(done){ audio.success(); spawn(W/2,H/2,"#fde047",90,9); } renderAside(); }
+  if(done){ audio.success(); spawn(W/2,H/2,"#fde047",90,9); } renderAside(); try{showAdj()}catch(_){} }
 const relaxThr=()=>[0,15,10,6][game.lvl];
 function newTarget(){ let n; do{ n=15+Math.random()*(game.lvl===3?75:55); }while(game.tg!=null&&Math.abs(n-game.tg)<12); game.tg=n; game.hold=0; }
 function drawGameRest(){ ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H); const left=Math.max(0,game.restLeft); const r=game.results[game.results.length-1];
@@ -1018,7 +1044,7 @@ function drawGame(dt){
   const live=game.running&&game.t>=0;
   if(live&&G.thr){ game.tot+=dt; const it=inTarget(p); if(it){ game.inT+=dt; game.goodT+=dt; } game.health=clamp(game.health+(it?0.9:-0.35)*dt,0,1); }
   if(game.id==="ballon") gBallon(dt,p,live); else if(game.id==="wall") drawWallS(dt,game); else if(game.id==="garden") drawGardenS(dt,game);
-  else if(game.id==="cibles") gCibles(dt,p,live); else if(game.id==="reflexe") gReflexe(dt,p); else if(game.id==="record") gRecord(dt,p,s); else if(game.id==="bougie") gBougie(dt,p,live); else if(game.id==="bascule") gBascule(dt,live);
+  else if(game.id==="cibles") gCibles(dt,p,live); else if(game.id==="reflexe") gReflexe(dt,p); else if(game.id==="record") gRecord(dt,p,s); else if(game.id==="maintien") gMaintien(dt,p,s); else if(game.id==="bougie") gBougie(dt,p,live); else if(game.id==="bascule") gBascule(dt,live);
   else if(G.ext&&game.ext){ if(live) game.ext.tick(pRawMyo(s)); ctx.fillStyle="#0b1220"; ctx.fillRect(0,0,W,H); game.ext.draw(ctx,W,H); if(live&&!G.dur&&game.ext.done) endGame(true); }
   // HUD commun
   if(game.running&&game.t<0) txt(Math.ceil(-game.t)+"",W/2,H/2,120,"#e8eefc");
@@ -1031,7 +1057,7 @@ function gBallon(dt,p,live){ const maxP=curMax, top=50, bot=H-30, y=v=>bot-clamp
   const g=ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,"#3a7bd5"); g.addColorStop(1,"#a8d8ff"); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
   if(game.clouds.length<6) game.clouds.push({x:W+Math.random()*W,y:Math.random()*H*0.8,s:0.5+Math.random()});
   ctx.fillStyle="rgba(255,255,255,.75)"; game.clouds.forEach(c=>{ c.x-=c.s*1.2; ctx.beginPath(); ctx.arc(c.x,c.y,28*c.s,0,7); ctx.arc(c.x+30*c.s,c.y+6,22*c.s,0,7); ctx.arc(c.x-28*c.s,c.y+8,20*c.s,0,7); ctx.fill(); }); game.clouds=game.clouds.filter(c=>c.x>-120);
-  const yt=settings.goal==="reach"?y(settings.hi):settings.goal==="above"?top:y(settings.lo), yb=settings.goal==="below"?bot:y(settings.lo);
+  const yt=Z().goal==="reach"?y(Z().hi):Z().goal==="above"?top:y(Z().lo), yb=Z().goal==="below"?bot:y(Z().lo);
   ctx.fillStyle="rgba(255,255,255,.2)"; ctx.fillRect(0,yt,W,yb-yt); ctx.strokeStyle="rgba(255,255,255,.7)"; ctx.setLineDash([8,8]); ctx.strokeRect(-2,yt,W+4,yb-yt); ctx.setLineDash([]);
   const bx=W*0.3, by=y(p);
   if(live&&Math.random()<dt*[0,0.8,1.2,1.8][game.lvl||2]){ game.spawned=(game.spawned||0)+1; } if(live&&game._sp!==game.spawned){ game._sp=game.spawned; game.stars.push({x:W+20,y:yt+Math.random()*Math.min(yb-yt,(bot-top)*0.25)+(settings.goal==="above"?(yb-yt)-Math.min(yb-yt,(bot-top)*0.25):0)}); }
@@ -1067,6 +1093,19 @@ function gRecord(dt,p,s){ const top=80,bot=H-40,maxV=Math.max(120,game.best*1.2,
   const lbl=game.phase==="prep"?"Essai "+(game.trial+1)+"/3 · préparez-vous":game.phase==="pull"?"POUSSEZ ! Plus fort !":"Repos "+Math.ceil(20-game.phaseT)+" s";
   if(game.running&&game.t>=0) txt(lbl,W/2,60,24,"#e8eefc"); txt(Math.round(p)+" %",x-30,y(p),30,"#fff","right");
   if(game.rec) txt("Meilleur aujourd'hui : "+Math.round(game.rec)+" %",24,H-20,16,"#8c9bbd","left",700);
+  if(!s.mvc) txt("Sans calibration, % relatif au maximum vu",W/2,H-14,13,"#f59e0b","center",600); }
+function gMaintien(dt,p,s){ const thr=game.thr||70, ok=p>=thr;
+  if(game.running&&game.t>=0){ if(ok){ game.on=true; game.hT+=dt; game.below=0; if(game.hBest&&game.hT>game.hBest&&!game.cel){ game.cel=true; spawn(W/2,H*0.3,"#fde047",70,8); audio.success(); } }
+    else if(game.on){ game.below+=dt; if(game.below>1){ audio.beep(440,0.3); endGame(true); return; } }
+    if(game.hT>=600){ endGame(true); return; } }
+  const top=Math.max(90,H*0.2), bot=H-60, maxT=Math.max(30,game.hBest*1.25,game.hT*1.1), x0=W*0.12, x1=W*0.88, X=t=>x0+(x1-x0)*clamp(t/maxT,0,1), bh=Math.max(26,H*0.07), by=H*0.62;
+  const col=ok?"#22c55e":game.on?"#f59e0b":"#8c9bbd";
+  const t=game.hT.toFixed(1)+" s"; txt(t,W/2,H*0.32,fitTxt(t,W*0.7,Math.round(Math.min(H*0.24,W*0.18)),800),col,"center",800);
+  const m=!game.running?(game.ended?"Terminé":"Prêt"):game.t<0?"Préparez-vous…":!game.on?"Montez au-dessus de "+thr+" % et tenez !":ok?"TENEZ !":"Remontez ! ("+Math.max(0,1-game.below).toFixed(1)+" s)";
+  txt(m,W/2,H*0.48,fitTxt(m,W*0.9,Math.round(Math.max(18,H*0.05)),700),"#e8eefc","center",700);
+  ctx.fillStyle="#0e1628"; rr(x0,by,x1-x0,bh,bh/2); ctx.fill(); ctx.fillStyle=col; rr(x0,by,Math.max(bh,X(game.hT)-x0),bh,bh/2); ctx.fill();
+  if(game.hBest){ ctx.strokeStyle="#fff"; ctx.lineWidth=3; ctx.setLineDash([8,6]); ctx.beginPath(); ctx.moveTo(X(game.hBest),by-14); ctx.lineTo(X(game.hBest),by+bh+14); ctx.stroke(); ctx.setLineDash([]); txt("Record "+game.hBest.toFixed(1)+" s",X(game.hBest),by-26,Math.max(13,H*0.03),"#fff","center",700); }
+  const pl=Math.round(p)+" % (seuil "+thr+" %)"; txt(pl,W/2,bot,Math.round(Math.max(14,H*0.035)),ok?"#22c55e":"#f43f5e","center",700);
   if(!s.mvc) txt("Sans calibration, % relatif au maximum vu",W/2,H-14,13,"#f59e0b","center",600); }
 function gBougie(dt,p,live,thrOv){ const thr=thrOv||relaxThr(), ok=p<=thr; if(live){ game.tot+=dt; if(ok) game.inT+=dt; game.health=clamp(game.health+(ok?0.25:-0.9)*dt,0.05,1); }
   ctx.fillStyle="#0a0f1c"; ctx.fillRect(0,0,W,H); const cx=W/2, base=H*0.78, hgt=Math.min(H*0.32,220);
@@ -1171,11 +1210,12 @@ function frame(){
    ===================================================================== */
 function targetControls(){
   return `<h3>Objectif</h3>
-  <div class="seg" id="goalSeg"><button data-g="above" class="${settings.goal==="above"?"on":""}">Seuil</button><button data-g="reach" class="${settings.goal==="reach"?"on":""}">Zone</button><button data-g="below" class="${settings.goal==="below"?"on":""}">Rester sous</button></div>
+  <div class="seg" id="goalSeg"><button data-g="above" class="${settings.goal==="above"?"on":""}">Seuil</button><button data-g="reach" class="${settings.goal==="reach"?"on":""}">Zone</button><button data-g="ladder" class="${settings.goal==="ladder"?"on":""}">Échelle</button><button data-g="below" class="${settings.goal==="below"?"on":""}">Rester sous</button></div>
   ${settings.goal==="above"?`<p class="small muted">Vert au-dessus du seuil, rouge en dessous.</p>`:""}
   ${settings.goal==="reach"?`<label>Bas de zone : <b id="vlo">${settings.lo}</b> % CMV</label><input type="range" id="rlo" min="5" max="150" step="1" value="${settings.lo}">
   <label>Haut de zone : <b id="vhi">${settings.hi}</b> % CMV</label><input type="range" id="rhi" min="10" max="160" step="1" value="${settings.hi}">`
   :settings.goal==="above"?`<label>Seuil : <b id="vlo">${settings.lo}</b> % CMV</label><input type="range" id="rlo" min="5" max="150" step="1" value="${settings.lo}">`
+  :settings.goal==="ladder"?`<label>Palier haut : <b id="vlo">${settings.lo}</b> % CMV</label><input type="range" id="rlo" min="20" max="120" step="4" value="${settings.lo}"><p class="small muted">4 paliers égaux sur le maintien, à 25, 50, 75 et 100 % du palier haut (${ladderLv().join(" - ")} %), cible ± 5 %. Gradation de l'activation.</p>`
   :`<label>Seuil de relâchement : <b id="vlo">${settings.lo}</b> % CMV</label><input type="range" id="rlo" min="1" max="60" step="1" value="${settings.lo}">`}
   <div class="row small muted" style="margin-top:6px"><button class="ghost" data-thr="70">Seuil 70</button><button class="ghost" data-preset="10,30">Contrôle 10-30</button><button class="ghost" data-preset="40,70">Renfo 40-70</button></div>`;
 }
@@ -1191,7 +1231,8 @@ function renderAside(){
     h+=`<label>Essais</label><div class="seg" id="calTrSeg">${[1,3].map(v=>`<button data-t="${v}" class="${(settings.calTrials||1)===v?"on":""}">${v===1?"1 essai":"3 (meilleur gardé)"}</button>`).join("")}</div>`;
     h+=`<button class="big primary" id="btnCalGo" style="margin-top:10px">▶ Lancer la CMV</button>`;
     h+=`<p class="small muted">5 s de préparation, muscle relâché (le repos est mesuré), puis 5 s de contraction maximale.</p>`;
-    h+=`<button class="big ${game.running?"danger":""}" id="btnRecord" style="margin-top:10px">${game.running?"■ Arrêter":"🏆 Battre son record"}</button><p class="small muted">3 contractions maximales de 4 s avec la ligne du record du patient à dépasser.</p>`;
+    h+=`<button class="big ${game.running&&game.id==="record"?"danger":""}" id="btnRecord" style="margin-top:10px" ${game.running&&game.id!=="record"?"disabled":""}>${game.running&&game.id==="record"?"■ Arrêter":"🏆 Battre son record"}</button><p class="small muted">3 contractions maximales de 4 s avec la ligne du record du patient à dépasser.</p>`;
+    h+=`<button class="big ${game.running&&game.id==="maintien"?"danger":""}" id="btnHold" style="margin-top:10px" ${game.running&&game.id!=="maintien"?"disabled":""}>${game.running&&game.id==="maintien"?"■ Arrêter":"⏱ Record de maintien"}</button><label>Seuil : <b id="vhth">${settings.holdThr||70}</b> % CMV</label><input type="range" id="rhth" min="20" max="100" step="5" value="${settings.holdThr||70}"><p class="small muted">Tenir au-dessus du seuil le plus longtemps possible (arrêt après 1 s sous le seuil). Record par patient.</p>`;
     h+=`<p class="small muted">⚠ EMG : reproductibilité faible d'une séance à l'autre (électrodes repositionnées, peau, impédance). Les résultats vont dans l'historique à titre indicatif.</p>`;
     h+=`<button class="ghost" style="width:100%;margin-top:6px" id="btnToSeries">Aller à la séance →</button>`;
   } else if(mode==="gauge"||mode==="curve"){
@@ -1265,7 +1306,7 @@ function bindAside(){
   const on=(id,ev,fn)=>{ const el=$("#"+id); if(el) el.addEventListener(ev,fn); };
   on("rlo","input",e=>{ settings.lo=+e.target.value; if(settings.goal==="reach"&&settings.lo>=settings.hi){ settings.hi=settings.lo+5; const r=$("#rhi"); if(r){r.value=settings.hi;$("#vhi").textContent=settings.hi;} } $("#vlo").textContent=settings.lo; saveSettings(); });
   on("rhi","input",e=>{ settings.hi=+e.target.value; if(settings.hi<=settings.lo){ settings.lo=Math.max(5,settings.hi-5); $("#rlo").value=settings.lo; $("#vlo").textContent=settings.lo; } $("#vhi").textContent=settings.hi; saveSettings(); });
-  document.querySelectorAll("#goalSeg button").forEach(b=>b.onclick=()=>{ settings.goal=b.dataset.g; if(settings.goal==="below"&&settings.lo>60) settings.lo=15; if(settings.goal==="reach"&&settings.hi<=settings.lo) settings.hi=settings.lo+20; saveSettings(); renderAside(); });
+  document.querySelectorAll("#goalSeg button").forEach(b=>b.onclick=()=>{ settings.goal=b.dataset.g; if(settings.goal==="below"&&settings.lo>60) settings.lo=15; if(settings.goal==="ladder"&&settings.lo<40) settings.lo=80; if(settings.goal==="reach"&&settings.hi<=settings.lo) settings.hi=settings.lo+20; saveSettings(); renderAside(); });
   document.querySelectorAll("[data-thr]").forEach(b=>b.onclick=()=>{ settings.goal="above"; settings.lo=+b.dataset.thr; saveSettings(); renderAside(); });
   document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{ const [l,h]=b.dataset.preset.split(",").map(Number); settings.goal="reach"; settings.lo=l; settings.hi=h; saveSettings(); renderAside(); });
   document.querySelectorAll("[data-sw]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sw; settings[k]=!settings[k]; saveSettings(); b.classList.toggle("on",settings[k]); audio.unlock(); });
@@ -1277,6 +1318,8 @@ function bindAside(){
   on("btnCalGo","click",()=>{ audio.unlock(); cal.open(); });
   on("btnToSeries","click",()=>setMode("series"));
   on("btnRecord","click",()=>{ audio.unlock(); if(game.running){ endGame(false); return; } game.id="record"; game.ended=null; game.sets=1; startGame(); });
+  on("btnHold","click",()=>{ audio.unlock(); if(game.running){ endGame(game.id==="maintien"&&game.on); return; } game.id="maintien"; game.ended=null; game.sets=1; startGame(); try{showAdj()}catch(_){} });
+  on("rhth","input",e=>{ settings.holdThr=+e.target.value; $("#vhth").textContent=settings.holdThr; saveSettings(); });
   document.querySelectorAll("#dirSeg button").forEach(b=>b.onclick=()=>setMode(b.dataset.m));
   document.querySelectorAll("[data-proto]").forEach(b=>b.onclick=()=>applyProto(b.dataset.proto));
   on("selFb","change",e=>{ settings.seriesView=e.target.value; saveSettings(); warnShortMyo(); renderAside(); });
@@ -1396,7 +1439,9 @@ function renderBilan(){
     if(a.summary&&Object.keys(a.summary).length) h+=`<p>${Object.entries(a.summary).map(([k2,v])=>`<span class="pill" style="margin-right:6px">${k2.replace(/_/g," ")} : <b style="color:var(--text)">${v}</b></span>`).join("")}</p>`;
     if(a.meta&&a.meta.lo!=null) h+=`<p class="small muted">${a.meta.goal==="above"?"Seuil de départ : "+a.meta.lo+" % CMV (vert au-dessus)":"Zone cible : "+(a.meta.goal==="below"?"sous "+a.meta.lo:a.meta.lo+"–"+a.meta.hi)+" % CMV"}</p>`;
     if(a.samples&&a.samples.length) h+=`<canvas data-k="${recorder.activities.length-1-k}"></canvas>`;
-    if(a.reps&&a.reps.length) h+=`<table><tr><th>Rép.</th><th>Seuil</th><th>Pic %</th><th>Moyenne %</th><th>Temps en cible</th><th></th></tr>${a.reps.map(r=>`<tr><td>${r.set&&a.meta?.sets>1?r.set+"·":""}${r.rep}</td><td>${r.seuil??"—"}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT} %</td><td>${r.ok?"★":""}</td></tr>`).join("")}</table>`;
+    if(a.reps&&a.reps.length){ const hasMs=a.reps.some(r=>r.ms_seuil!=null), hasPal=a.reps.some(r=>r.paliers);
+      h+=`<table><tr><th>Rép.</th><th>Seuil</th><th>Pic %</th><th>Moyenne %</th><th>Temps en cible</th>${hasMs?"<th>Montée au seuil</th>":""}<th></th></tr>${a.reps.map(r=>`<tr><td>${r.set&&a.meta?.sets>1?r.set+"·":""}${r.rep}</td><td>${r.seuil??"—"}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT} %</td>${hasMs?`<td>${r.ms_seuil!=null?r.ms_seuil+" ms":"—"}</td>`:""}<td>${r.ok?"★":""}</td></tr>`+(r.paliers?`<tr class="small muted"><td></td><td colspan="${hasMs?6:5}">Paliers : ${r.paliers.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inT+" % dans la cible)").join(" · ")}</td></tr>`:"")).join("")}</table>`;
+      if(hasMs){ const v=a.reps.map(r=>r.ms_seuil).filter(x=>x!=null); h+=`<p class="small">Montée au seuil (début de contraction → seuil) : moyenne <b>${Math.round(v.reduce((x,y)=>x+y,0)/v.length)} ms</b>, meilleure <b>${Math.min(...v)} ms</b>${a.summary?.frequence?" · acquisition "+esc(a.summary.frequence):" · à 20 Hz, temps à ± 50 ms"}</p>`; } }
     if(a.ami){ const F=a.ami.type==="flash"; h+=`<table><tr><th>${F?"Série":"Rép."}</th>${F?"<th>Contractions</th><th>Pic moyen</th><th>Pic max</th><th>Évolution des pics</th>":"<th>Tenu</th><th>Activation moy.</th><th>Chute début → fin</th>"}</tr>${a.ami.results.map((r,i)=>`<tr><td>${i+1}</td>${F?`<td>${r.n}</td><td>${r.meanPk.toFixed(0)} %</td><td>${r.maxPk.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`:`<td>${r.held.toFixed(1)} s</td><td>${r.mean.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`}</tr>`).join("")}</table>`; }
     if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1)+" (rép. "+c.afterRep+")",c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]);
       h+=`<p class="small"><b>Activation maximale au fil de la séance</b> (% de la CMV de départ${a.startMvc?", "+(a.startMvc*1000).toFixed(0)+" µV":""}) :</p><table><tr>${pts.map(q=>`<th>${q[0]}</th>`).join("")}</tr><tr>${pts.map(q=>`<td style="color:${q[1]>=100?"var(--ok)":q[1]>=85?"var(--warn)":"var(--bad)"}">${q[1].toFixed(0)} %</td>`).join("")}</tr></table>${(a.controls||[]).some(c=>c.decision!=="continuer")?`<p class="small muted">Décisions : ${(a.controls||[]).filter(c=>c.decision!=="continuer").map(c=>"rép. "+c.afterRep+" → "+c.decision).join(", ")}</p>`:""}<p class="small muted">Une hausse évoque une levée d'inhibition, une baisse la fatigue (ou une électrode qui a bougé). Les deux peuvent se compenser.</p>`; }
@@ -1433,8 +1478,9 @@ async function buildBilanPdf(){
     if(a.kind==="calib"&&a.results){ Object.entries(a.results).forEach(([id,r])=>{ np(6); d.text(C("Capteur "+id+" : CMV "+(r.mvc*1000).toFixed(0)+" µV · repos "+(r.rest*1000).toFixed(1)+" µV"+(r.cv!=null?" · CV "+r.cv.toFixed(0)+" %":"")),15,y); y+=5; }); np(5); d.setFontSize(8); d.text(C("EMG : reproductibilité faible d'une séance à l'autre ; comparaison indicative."),15,y); d.setFontSize(10); y+=5; }
     if(a.summary&&Object.keys(a.summary).length){ const t=Object.entries(a.summary).map(([k,v])=>k.replace(/_/g," ")+" : "+v).join("   ·   "); const ln=d.splitTextToSize(C(t),180); np(ln.length*4.5); d.text(ln,15,y); y+=ln.length*4.5+1; }
     if(a.samples&&a.samples.length>5){ np(40); const cv=document.createElement("canvas"); cv.style.cssText="position:fixed;left:-3000px;top:0;width:900px;height:200px"; document.body.appendChild(cv); try{ drawMini(cv,a); d.addImage(cv.toDataURL("image/png"),"PNG",15,y,180,40); y+=42; }catch(e){} cv.remove(); }
-    if(a.reps&&a.reps.length){ np(10); d.setFont("helvetica","bold"); const cols=[["Rép.",15],["Seuil",35],["Pic %",60],["Moyenne %",85],["Temps en cible",115]]; cols.forEach(([t,x])=>d.text(t,x,y)); d.setFont("helvetica","normal"); y+=4.5;
-      a.reps.forEach(r=>{ np(5); [String((r.set&&a.meta?.sets>1?r.set+".":"")+r.rep),r.seuil!=null?String(r.seuil):"-",r.peak!=null?r.peak.toFixed(0):"-",r.mean!=null?r.mean.toFixed(0):"-",r.inT!=null?r.inT.toFixed(0)+" %":"-"].forEach((v,q)=>d.text(C(v),cols[q][1],y)); y+=4.5; }); y+=1; }
+    if(a.reps&&a.reps.length){ np(10); d.setFont("helvetica","bold"); const hasMs=a.reps.some(r=>r.ms_seuil!=null); const cols=[["Rép.",15],["Seuil",35],["Pic %",60],["Moyenne %",85],["Temps en cible",115]].concat(hasMs?[["Montée au seuil",150]]:[]); cols.forEach(([t,x])=>d.text(t,x,y)); d.setFont("helvetica","normal"); y+=4.5;
+      a.reps.forEach(r=>{ np(5); [String((r.set&&a.meta?.sets>1?r.set+".":"")+r.rep),r.seuil!=null?String(r.seuil):"-",r.peak!=null?r.peak.toFixed(0):"-",r.mean!=null?r.mean.toFixed(0):"-",r.inT!=null?r.inT.toFixed(0)+" %":"-"].concat(hasMs?[r.ms_seuil!=null?r.ms_seuil+" ms":"-"]:[]).forEach((v,q)=>d.text(C(v),cols[q][1],y)); y+=4.5;
+        if(r.paliers){ np(5); const fs0=d.getFontSize(); d.setFontSize(8); d.text(C("Paliers : "+r.paliers.map(q=>q.cible+" % > moy. "+Math.round(q.moy)+" % ("+q.inT+" % en cible)").join(" · ")),35,y); d.setFontSize(fs0); y+=4; } }); y+=1; }
     if(a.ami&&a.ami.results){ a.ami.results.forEach((r,q)=>{ np(5); d.text(C((a.ami.type==="flash"?"Série ":"Rép. ")+(q+1)+" : "+(a.ami.type==="flash"?(r.n??"-")+" contractions"+(r.peaks&&r.peaks.length?" · pics "+r.peaks.join(" / ")+" %":""):(r.held!=null?r.held.toFixed(1)+" s tenues":"")+(r.drop!=null?" · chute "+r.drop.toFixed(0)+" %":""))),15,y); y+=4.5; }); }
     if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1),c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]); np(6); d.text(C("Activation maximale (% du départ) : "+pts.map(q=>q[0]+" "+Math.round(q[1])+" %").join(" -> ")),15,y); y+=5; }
     y+=4;
@@ -1454,7 +1500,7 @@ async function shareBilanPdf(){ try{ const blob=await buildBilanPdf(); const pat
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function exportCsv(){
   const rows=[["activite","heure","patient","t_ms","capteur","pct_cmv"]];
-  recorder.activities.forEach(a=>{ const hh=new Date(a.time).toISOString(); (a.samples||[]).forEach(s=>rows.push([a.title,hh,a.patient||"",s[0],s[1],s[2]])); if(a.reps) a.reps.forEach(r=>rows.push([a.title+" — rep "+r.rep,hh,a.patient||"","","", "pic="+r.peak+";moy="+r.mean+";cible="+r.inT+"%"])); });
+  recorder.activities.forEach(a=>{ const hh=new Date(a.time).toISOString(); (a.samples||[]).forEach(s=>rows.push([a.title,hh,a.patient||"",s[0],s[1],s[2]])); if(a.reps) a.reps.forEach(r=>rows.push([a.title+" — rep "+r.rep,hh,a.patient||"","","", "pic="+r.peak+";moy="+r.mean+";cible="+r.inT+"%"+(r.ms_seuil!=null?";montee_ms="+r.ms_seuil:"")+(r.paliers?";paliers="+r.paliers.map(q=>q.cible+":"+q.inT+"%").join("/"):"")])); });
   const csv=rows.map(r=>r.map(v=>/[;",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(";")).join("\n");
   const blob=new Blob(["﻿"+csv],{type:"text/csv"}); const u=URL.createObjectURL(blob); const l=document.createElement("a");
   l.href=u; l.download="myofeed_"+(($("#patient").value||"seance").replace(/\W+/g,"_"))+"_"+new Date().toISOString().slice(0,10)+".csv"; l.click(); setTimeout(()=>URL.revokeObjectURL(u),2000);

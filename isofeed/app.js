@@ -4,7 +4,8 @@ const SVC="7e4e1701-1ea6-40c9-9dcc-13d34ffead57", DATA_CH="7e4e1702-1ea6-40c9-9d
 const CMD={TARE:0x64,START:0x65,STOP:0x66,VERSION:0x6b,SLEEP:0x6e,BATT:0x6f};
 const G=9.80665;
 const ZONES=["Quadriceps","Ischio-jambiers","Triceps sural","Tibial antérieur","Fléchisseurs de hanche","Extenseurs de hanche","Abducteurs de hanche","Adducteurs de hanche","Rotateurs externes d'épaule","Rotateurs internes d'épaule","Abducteurs d'épaule","Fléchisseurs du coude","Extenseurs du coude","Préhension","Fléchisseurs des doigts","Tirage dorsal"];
-const PATTERNS={plateau:"Plateau",vagues:"Vagues",escalier:"Escalier",rampe:"Rampe",explosif:"Explosif"};
+const PATTERNS={plateau:"Plateau",vagues:"Vagues",escalier:"Escalier",echelle:"Échelle",rampe:"Rampe",explosif:"Explosif"};
+const ECH_LV=[0.25,0.5,0.75,1]; /* Échelle : 4 paliers égaux à 25, 50, 75 et 100 % de l'intensité (80 % → 20-40-60-80) */
 const BASE_PROTOCOLS=[
  {id:"b-rio",base:true,name:"Rio — isométrique antalgique",desc:"Tendinopathie : 5 × 45 s à 70 % CMV, 90 s de repos.",sets:1,reps:5,work:45,rest:90,setRest:0,intensity:70,tol:7,pattern:"plateau",prep:5},
  {id:"b-iso-force",base:true,name:"Isométrique force",desc:"Charge lourde : 5 × 6 s à 85 % CMV, 60 s de repos.",sets:1,reps:5,work:6,rest:60,setRest:0,intensity:85,tol:7,pattern:"plateau",prep:5},
@@ -12,9 +13,10 @@ const BASE_PROTOCOLS=[
  {id:"b-endurance",base:true,name:"Endurance isométrique",desc:"3 × 30 s à 40 % CMV, 60 s de repos.",sets:1,reps:3,work:30,rest:60,setRest:0,intensity:40,tol:6,pattern:"plateau",prep:5},
  {id:"b-explosif",base:true,name:"Explosif / RFD",desc:"8 × 3 s : atteindre 80 % le plus vite possible, 30 s de repos.",sets:1,reps:8,work:3,rest:30,setRest:0,intensity:80,tol:10,pattern:"explosif",prep:5},
  {id:"b-controle",base:true,name:"Contrôle moteur",desc:"Suivi de cible en vagues autour de 30 %, zone étroite : 4 × 30 s.",sets:1,reps:4,work:30,rest:30,setRest:0,intensity:30,tol:4,pattern:"vagues",prep:5},
- {id:"b-escalier",base:true,name:"Escalier progressif",desc:"Paliers 40-60-80-60 % : 4 × 20 s, 60 s de repos.",sets:1,reps:4,work:20,rest:60,setRest:0,intensity:80,tol:6,pattern:"escalier",prep:5}
+ {id:"b-escalier",base:true,name:"Escalier progressif",desc:"Paliers 40-60-80-60 % : 4 × 20 s, 60 s de repos.",sets:1,reps:4,work:20,rest:60,setRest:0,intensity:80,tol:6,pattern:"escalier",prep:5},
+ {id:"b-echelle",base:true,name:"Échelle 20-40-60-80 %",desc:"Gradation de la force : 4 paliers de 5 s à 20, 40, 60 et 80 % (zone ± 5 %), 4 × 20 s, 60 s de repos.",sets:1,reps:4,work:20,rest:60,setRest:0,intensity:80,tol:5,pattern:"echelle",prep:5}
 ];
-const BASE_MODES={"b-rio":"seuil","b-iso-force":"seuil","b-repeaters":"seuil","b-endurance":"seuil","b-explosif":"seuil","b-controle":"zone","b-escalier":"zone"};
+const BASE_MODES={"b-rio":"seuil","b-iso-force":"seuil","b-repeaters":"seuil","b-endurance":"seuil","b-explosif":"seuil","b-controle":"zone","b-escalier":"zone","b-echelle":"zone"};
 BASE_PROTOCOLS.forEach(p=>p.mode=BASE_MODES[p.id]);
 BASE_PROTOCOLS[0].desc="Tendinopathie, levée d'inhibition : 5 × 45 s au-dessus de 70 % CMV, 90 s de repos.";
 const modeOf=p=>(p&&p.mode)||"seuil";
@@ -101,7 +103,8 @@ function analyzeRep(s,targetFn,ref,tol,pattern,work,mode){
     if(pattern==="explosif"){if(tReach===null&&p>=targetFn(tt)-tol)tReach=tt;continue}
     if(tt<1||tt>work)continue;cnt++;vals.push(f);{const tg=targetFn(tt);if(mode==="zone"?Math.abs(p-tg)<=tol:p>=tg)inz++}}
   const m=mean(vals);
-  return{mean:m,meanPct:m/ref*100,inZone:cnt?inz/cnt*100:0,peak:pk,peakPct:pk/ref*100,cv:m?sd(vals)/m*100:0,tReach};
+  let steps=null;if(pattern==="echelle"){steps=[0,1,2,3].map(k=>{const a=k*work/4+0.8,b=(k+1)*work/4;let n=0,iz=0;const v=[];for(const [t,f] of s){const tt=t-t0;if(tt<a||tt>=b)continue;const p=f/ref*100,tg=targetFn(tt);n++;v.push(p);if(Math.abs(p-tg)<=tol)iz++}return{cible:Math.round(targetFn(k*work/4+work/8)),moy:+mean(v).toFixed(1),inZone:n?Math.round(iz/n*100):0}})}
+  return{mean:m,meanPct:m/ref*100,inZone:cnt?inz/cnt*100:0,peak:pk,peakPct:pk/ref*100,cv:m?sd(vals)/m*100:0,tReach,steps};
 }
 function inZ(p,ct){return ct!=null&&(RUN.fbMode==="zone"?Math.abs(p-ct)<=(RUN.tol||8):p>=ct)}
 function targetFn(p){const I=p.intensity,W=p.work;
@@ -109,6 +112,7 @@ function targetFn(p){const I=p.intensity,W=p.work;
   switch(p.pattern){
    case"vagues":return tt=>ramp(tt)*(I+Math.min(15,I*0.4)*Math.sin(2*Math.PI*tt/Math.max(4,Math.min(10,W/3))));
    case"escalier":return tt=>{const lv=[0.5,0.75,1,0.75];return ramp(tt)*I*lv[Math.min(3,Math.floor(tt/W*4))]};
+   case"echelle":return tt=>ramp(tt)*I*ECH_LV[Math.min(3,Math.floor(tt/W*4))];
    case"rampe":return tt=>I*Math.min(1,0.25+0.75*tt/(W*0.7));
    case"explosif":return tt=>I;
    default:return tt=>ramp(tt)*I;}
@@ -485,7 +489,7 @@ let SESS_BASE=null;
 let sSide="G";
 function selectProto(id){const p=allProtocols().find(x=>x.id===id)||BASE_PROTOCOLS[0];SESS_BASE=p;SESS_P=JSON.parse(JSON.stringify(p));S().lastProto=p.id;save();renderSessionSetup()}
 function isModified(){if(!SESS_BASE)return false;return PARAM_DEFS.some(([k])=>+SESS_P[k]!==+SESS_BASE[k])||SESS_P.pattern!==SESS_BASE.pattern||modeOf(SESS_P)!==modeOf(SESS_BASE)}
-function protoLine(p){const tot=p.sets*p.reps;return `${p.sets>1?p.sets+" × ":""}${p.reps} × ${p.work} s · repos ${p.rest} s · ${modeOf(p)==="zone"?`zone ${p.intensity} % ±${p.tol}`:`seuil ${p.intensity} %`} · ${PATTERNS[p.pattern]}`}
+function protoLine(p){const tot=p.sets*p.reps;return `${p.sets>1?p.sets+" × ":""}${p.reps} × ${p.work} s · repos ${p.rest} s · ${modeOf(p)==="zone"?(p.pattern==="echelle"?`paliers ${ECH_LV.map(f=>Math.round(p.intensity*f)).join("-")} % ±${p.tol}`:`zone ${p.intensity} % ±${p.tol}`):`seuil ${p.intensity} %`} · ${PATTERNS[p.pattern]}`}
 function renderSessionSetup(){
   $("#sProtoList").innerHTML=allProtocols().map(p=>`<div class="proto ${SESS_BASE&&p.id===SESS_BASE.id?"sel":""}" data-id="${p.id}"><div><b>${esc(p.name)}</b>${p.base?'<span class="tag base">🔒 base</span>':'<span class="tag">perso</span>'}<div class="small muted">${protoLine(p)}</div></div><span>${SESS_BASE&&p.id===SESS_BASE.id?"✓":""}</span></div>`).join("");
   $$("#sProtoList .proto").forEach(e=>e.onclick=()=>selectProto(e.dataset.id));
@@ -602,7 +606,7 @@ async function runExercise(p,ref,sess){
   sess.controls=sess.controls||[];sess.intensityChanges=[];
   const total=p.sets*p.reps,ctrl=S().ctrl;let k=0;
   const word=RUN.fbMode==="zone"?"dans la zone":"au-dessus du seuil";
-  const exInfo=()=>`${RUN.fbMode==="zone"?"zone":"seuil"} ${RUN.intensity} % = ${fmtF(RUN.ref*RUN.intensity/100)} ${uF()}${RUN.fbMode==="zone"?" ±"+p.tol+" %":""}`;
+  const exInfo=()=>p.pattern==="echelle"?`échelle ${ECH_LV.map(f=>Math.round(RUN.intensity*f)).join("-")} % ±${p.tol} % (paliers de ${(p.work/4).toFixed(p.work%4?1:0)} s)`:`${RUN.fbMode==="zone"?"zone":"seuil"} ${RUN.intensity} % = ${fmtF(RUN.ref*RUN.intensity/100)} ${uF()}${RUN.fbMode==="zone"?" ±"+p.tol+" %":""}`;
   RUN.nextIsWork=true;
   if(p.prep>0)await phase("prep",p.prep,{skippable:true,label:"Préparation",info:()=>p.name+" · "+exInfo()});
   outer: for(let s=0;s<p.sets;s++){for(let r=0;r<p.reps;r++){k++;
@@ -701,7 +705,7 @@ function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;cons
       <p class="small muted" style="margin:10px 0 2px">${ex?"Pic de chaque répétition (% CMV)":(modeOf(p)==="zone"?"Temps dans la zone":"Temps au-dessus du seuil")+" par répétition (%)"}</p>
       ${svgBars(s.reps.map(r=>ex?r.peakPct:r.inZone),{yMax:ex?Math.max(100,...s.reps.map(r=>r.peakPct)):100,col:v=>ex?"#4aa8ff":v>=70?"#3ddc84":v>=40?"#ffb020":"#ff5a5f"})}
       <table style="margin-top:8px"><tr><th>Rép.</th><th>Seuil</th><th>Moy. (${uF()})</th><th>% CMV</th><th>Pic</th>${ex?"<th>Délai</th>":`<th>${modeOf(p)==="zone"?"Zone":"Au-dessus"}</th><th>CV</th>`}</tr>
-      ${s.reps.map((r,i)=>`<tr><td>${p.sets>1?r.set+"·"+r.rep:i+1}</td><td>${r.intensity??p.intensity} %</td><td>${fmtF(r.mean)}</td><td>${Math.round(r.meanPct)}</td><td>${fmtF(r.peak)}</td>${ex?`<td>${r.tReach!=null?Math.round(r.tReach*1000)+" ms":"—"}</td>`:`<td>${Math.round(r.inZone)} %</td><td>${r.cv.toFixed(1)} %</td>`}</tr>`).join("")}</table></div>`}
+      ${s.reps.map((r,i)=>`<tr><td>${p.sets>1?r.set+"·"+r.rep:i+1}</td><td>${r.intensity??p.intensity} %</td><td>${fmtF(r.mean)}</td><td>${Math.round(r.meanPct)}</td><td>${fmtF(r.peak)}</td>${ex?`<td>${r.tReach!=null?Math.round(r.tReach*1000)+" ms":"—"}</td>`:`<td>${Math.round(r.inZone)} %</td><td>${r.cv.toFixed(1)} %</td>`}</tr>`+(r.steps?`<tr class="small muted"><td></td><td colspan="7">Paliers : ${r.steps.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inZone+" % dans la zone)").join(" · ")}</td></tr>`:"")).join("")}</table>${s.reps.some(r=>r.steps)?(()=>{const n=s.reps.filter(r=>r.steps);return `<p class="small">Moyenne par palier : ${n[0].steps.map((q,k)=>q.cible+" % : <b>"+Math.round(mean(n.map(r=>r.steps[k].inZone)))+" %</b> dans la zone").join(" · ")}</p>`})():""}</div>`}
   h+=`<div class="card"><h3>Notes</h3><textarea id="rNotes" rows="3" placeholder="Remarques cliniques…">${esc(s.notes)}</textarea></div>
      <div class="noprint" style="text-align:center"><button onclick="go('vHistory')">← Historique</button> <button class="pri" onclick="go('vSession')">Nouvelle séance</button></div>`;
   $("#vReport").innerHTML=h;$("#rNotes").onchange=e=>{s.notes=e.target.value;save()};go("vReport");}
@@ -753,7 +757,8 @@ const GAMES=[
  {id:"reflex",e:"⚡",n:"Réflexe",d:"Écran vert = tirez le plus vite possible. Temps de réaction et RFD, 5 essais, faux départs détectés."},
  {id:"wall",e:"🧱",n:"Mur de briques",d:"Tenir au-dessus du seuil fait tomber les briques une à une. Abattre le mur avant la fin."},
  {id:"garden",e:"🌱",n:"Jardin",d:"La plante pousse tant que le patient tient au-dessus du seuil, et fane quand il décroche. Idéal pour les enfants."},
- {id:"tug",e:"🏆",n:"Battre son record",d:"3 essais de force maximale avec la ligne du record : le patient doit la dépasser."}];
+ {id:"tug",e:"🏆",n:"Battre son record",d:"3 essais de force maximale avec la ligne du record : le patient doit la dépasser."},
+ {id:"hold",e:"⏱",n:"Record de maintien",d:"Tenir au-dessus du seuil le plus longtemps possible (arrêt après 1 s sous le seuil). Record par patient et par référence."}];
 function renderGames(){
   const zs=[...new Set(DB.sessions.filter(s=>s.pid===DB.current).map(s=>s.zone+"|"+s.side))];
   $("#gRef").innerHTML=`<option value="manual">Manuelle (ci-contre)</option>`+zs.map(k=>{const [z,sd]=k.split("|");const l=lastCmv(DB.current,z,sd);return l?`<option value="${esc(k)}">${esc(z)} ${sd!=="-"?sd:""} · ${fmtF(l.peak)} ${uF()}</option>`:""}).join("");
@@ -783,7 +788,10 @@ async function gameExt(id,ref,lvl,dur){const thr=clamp(+$("#gThr").value||70,10,
   const r=G.result();RUN.extMetrics=r.metrics;confetti();showMsg("",0);
   await waitChoice(`<b>${BFGames.INFO[id].e} ${BFGames.INFO[id].n}</b><br>${r.label}<div class="row" style="margin-top:10px"><button class="ok" onclick="RUN.choice('ok')">OK</button></div>`);
   RUN.ext=null;return{score:r.score,label:r.label,metrics:r.metrics}}
-function renderEvalRecord(){try{renderGames();$("#eRecRef").innerHTML=$("#gRef").innerHTML;$("#eRecRef").selectedIndex=$("#gRef").selectedIndex}catch(e){}}
+function renderEvalRecord(){try{renderGames();$("#eRecRef").innerHTML=$("#gRef").innerHTML;$("#eRecRef").selectedIndex=$("#gRef").selectedIndex;$("#eHoldRef").innerHTML=$("#gRef").innerHTML;$("#eHoldRef").selectedIndex=$("#gRef").selectedIndex;const h=holdBest($("#eHoldRef").value);$("#eHoldBest").textContent=h?"Record : "+h.toFixed(1)+" s":"Pas encore de record pour cette référence."}catch(e){}}
+function holdBest(key){return Math.max(0,...DB.games.filter(g=>g.pid===DB.current&&g.game==="hold"&&g.metrics&&g.metrics.refKey===key).map(g=>g.metrics.temps_s||0))}
+$("#eHoldRef").onchange=()=>{const h=holdBest($("#eHoldRef").value);$("#eHoldBest").textContent=h?"Record : "+h.toFixed(1)+" s":"Pas encore de record pour cette référence."};
+$("#eHoldGo").onclick=()=>{renderGames();$("#gRef").value=$("#eHoldRef").value;startGame("hold")};
 $("#eRecGo").onclick=()=>{renderGames();$("#gRef").value=$("#eRecRef").value;startGame("tug")};
 async function startGame(id){
   if(DEV.mode==="off"){toast("Connectez le Progressor (ou activez le mode démo)");return}
@@ -796,6 +804,14 @@ async function startGame(id){
       const r=await runCMV("Battre son record",$("#gRef").value==="manual"?0:prev,"CMV");st.trials=o.t;
       result={score:r.best.peak,label:fmtF(r.best.peak)+" "+uF()+(prev&&r.best.peak>prev&&$("#gRef").value!=="manual"?" 🏆 record battu":"")};}
     else if(id==="reflex"){result=await gameReflex(ref,lvl)}
+    else if(id==="hold"){const key=$("#gRef").value,thr=clamp(+$("#eHoldThr").value||70,10,100),best=holdBest(key);
+      const G=BFGames.create("hold",{thr,best,beep:(f,d)=>beep(f,d),say});RUN.ext=G;RUN.view="ext";RUN.gameGoal=()=>ref*G.demo()/100;
+      RUN.gameTick=()=>{G.tick(pRawIso());if(G.done&&RUN.resolve){const r=RUN.resolve;RUN.resolve=null;r("done")}};
+      await phase("cd",3,{label:"Record de maintien",info:"Préparez-vous…"});beep(1046,0.2);
+      await phase("game",3600,{label:"Record de maintien",info:""});
+      const r=G.result();r.metrics.refKey=key;r.metrics.ref=+ref.toFixed(2);if(G.hT>best&&best)confetti();showMsg("",0);
+      await waitChoice(`<b>⏱ Record de maintien</b><br>${r.label}<div class="row" style="margin-top:10px"><button class="ok" onclick="RUN.choice('ok')">OK</button></div>`);
+      RUN.ext=null;result=G.hT>0?{score:r.score,label:r.label,metrics:r.metrics}:null}
     else if(GAMES.find(g=>g.id===id).ext){result=await gameExt(id,ref,lvl,dur)}
     else{
       const thr=id==="wall"||id==="garden";

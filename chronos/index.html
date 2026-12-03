@@ -43,6 +43,9 @@ main{flex:1;padding:12px;max-width:1100px;width:100%;margin:0 auto}
 #track{width:clamp(90px,16vw,150px);background:var(--bg3);border-radius:80px;position:relative;min-height:min(62vh,520px);flex:none}
 #ball{position:absolute;left:50%;width:78%;aspect-ratio:1;border-radius:50%;background:var(--warn);transform:translate(-50%,-50%);top:15%}
 #track .lbl{position:absolute;left:0;right:0;text-align:center;font-size:12px;color:var(--mu)}
+/* balle horizontale (pousser / tirer) */
+.tempo.hz{flex-direction:column}.tempo.hz #track{width:100%;min-height:0;height:clamp(80px,16vh,140px)}.tempo.hz #ball{width:auto;height:78%}
+.tempo.hz #track .lbl{top:50%!important;bottom:auto!important;transform:translateY(-50%);width:auto;right:auto}.tempo.hz #track #lTop{left:14px}.tempo.hz #track #lBot{left:auto;right:14px}
 .preset{font-size:15px}
 .flash{animation:fl .6s 2}@keyframes fl{50%{background:#2FB3A2}}
 details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
@@ -110,7 +113,7 @@ body.run .tempo>div:last-child{justify-content:center}
         <div style="font-size:clamp(48px,12vw,110px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums" id="mBig"></div>
         <div class="mu" id="mInfo"></div>
         <div id="mSet">
-        <div class="row"><div><label>Mouvement</label><select id="mCp" class="sel"></select></div></div>
+        <div class="row"><div><label>Mouvement</label><select id="mCp" class="sel"></select></div><div style="flex:0 0 auto;align-self:flex-end"><button id="mHz">↕ Balle verticale</button></div></div>
         <div class="row"><div><label id="lEcc">Phase lente (s)</label><input type="number" id="mEcc" min="0" max="20" step="0.5"></div><div><label id="lPl">Pause (s)</label><input type="number" id="mPl" min="0" max="20" step="0.5"></div></div>
         <div class="row"><div><label id="lCon">Phase rapide (s)</label><input type="number" id="mCon" min="0" max="20" step="0.5"></div><div><label id="lPh">Pause (s)</label><input type="number" id="mPh" min="0" max="20" step="0.5"></div></div>
         <div class="row"><div><label>Répétitions</label><input type="number" id="mReps" min="1" max="50"></div><div><label>Séries</label><input type="number" id="mSets" min="1" max="20"></div><div><label>Repos entre séries (s)</label><input type="number" id="mRest" min="0" max="600"></div></div>
@@ -259,12 +262,14 @@ function mPresets(){const b=MBASE.map((p,k)=>`<button class="preset ${!MC.nm&&p.
   $$("#mPresets button").forEach(x=>x.onclick=()=>{if(M.run)return;if(x.dataset.b!=null){Object.assign(MC,MBASE[+x.dataset.b]);MC.nm=""}else Object.assign(MC,JSON.parse(JSON.stringify(mUser[+x.dataset.u])));mSave();mFill();mPresets();mIdle()})}
 function mFill(){[["mEcc","ecc"],["mPl","pl"],["mCon","con"],["mPh","ph"],["mReps","reps"],["mSets","sets"],["mRest","rest"]].forEach(([id,k])=>$("#"+id).value=MC[k]);
   [["tSlow","slow"],["tFast","fast"],["tPl","tpl"],["tPh","tph"],["tTop","top"],["tBot","bot"]].forEach(([id,k])=>$("#"+id).value=MC[k]||"");
-  $("#mCp").value=MC.cp;mInvTxt();mLabels()}
+  $("#mCp").value=MC.cp;mInvTxt();mHzSet();mLabels()}
 function mLabels(){$("#lEcc").textContent=`« ${MC.slow} » (s)`;$("#lCon").textContent=`« ${MC.fast} » (s)`;$("#lPl").textContent=`« ${MC.tpl} » (s)`;$("#lPh").textContent=`« ${MC.tph} » (s)`}
 $("#mCp").innerHTML=Object.entries(CP).map(([k,c])=>`<option value="${k}">${c.n}</option>`).join("");
-$("#mCp").onchange=e=>{MC.cp=e.target.value;const c=CP[MC.cp];if(MC.cp==="custom"){$("#mTxt").open=true}else Object.assign(MC,{slow:c.slow,fast:c.fast,tpl:c.pl,tph:c.ph,top:c.top,bot:c.bot,inv:c.inv});mSave();mFill();if(!M.run)mIdle()};
+$("#mCp").onchange=e=>{MC.cp=e.target.value;const c=CP[MC.cp];if(MC.cp==="custom"){$("#mTxt").open=true}else Object.assign(MC,{slow:c.slow,fast:c.fast,tpl:c.pl,tph:c.ph,top:c.top,bot:c.bot,inv:c.inv,hz:MC.cp==="push"||MC.cp==="pull"});mSave();mFill();if(!M.run)mIdle()};
 [["tSlow","slow"],["tFast","fast"],["tPl","tpl"],["tPh","tph"],["tTop","top"],["tBot","bot"]].forEach(([id,k])=>{$("#"+id).oninput=e=>{MC[k]=e.target.value.trim()||MC[k];MC.cp="custom";$("#mCp").value="custom";mSave();mInvTxt();mLabels();if(!M.run)mIdle()}});
 [["mEcc","ecc",0.5],["mPl","pl",0],["mCon","con",0.5],["mPh","ph",0],["mReps","reps",1],["mSets","sets",1],["mRest","rest",0]].forEach(([id,k,mn])=>{$("#"+id).onchange=e=>{MC[k]=Math.max(mn,+e.target.value||0);MC.n=`${MC.ecc}-${MC.pl}-${MC.con}-${MC.ph}`;mSave();mPresets();mIdle()}});
+function mHzSet(){$(".tempo").classList.toggle("hz",!!MC.hz);$("#mHz").textContent=MC.hz?"↔ Balle horizontale":"↕ Balle verticale"}
+$("#mHz").onclick=()=>{MC.hz=!MC.hz;mSave();mHzSet();if(!M.run)mIdle()};
 function mInvTxt(){$("#mInv").textContent=MC.inv?"⇅ La balle monte pendant la phase lente":"⇅ La balle descend pendant la phase lente";$("#lTop").textContent=MC.top||"haut";$("#lBot").textContent=MC.bot||"bas"}
 $("#mInv").onclick=()=>{MC.inv=!MC.inv;MC.cp="custom";$("#mCp").value="custom";mSave();mInvTxt();if(!M.run)mIdle()};
 $("#mSave").onclick=()=>{const n=prompt("Nom de l'exercice (ex. Squat, Nordic, Développé) :",MC.nm||"");if(!n)return;MC.nm=n.trim();const cp=JSON.parse(JSON.stringify(MC));mUser=mUser.filter(p=>p.nm!==MC.nm).concat([cp]);LS.set("mpresets",mUser);mSave();mPresets();mIdle()};
@@ -272,7 +277,7 @@ $("#mDel").onclick=()=>{if(!mUser.length){alert("Aucun exercice perso.");return}
 const PH=()=>[["ecc",MC.ecc],["pl",MC.pl],["con",MC.con],["ph",MC.ph]].filter(x=>x[1]>0);
 function phTxt(ph){return ph==="ecc"?MC.slow:ph==="con"?MC.fast:ph==="pl"?MC.tpl:MC.tph}
 function mIdle(){M.pos=0;mBall(MC.inv?1:0);$("#mTitle").textContent=MC.nm||"Prêt";$("#mBig").textContent=MC.n;$("#mInfo").textContent=`${MC.reps} rép. × ${MC.sets} série${MC.sets>1?"s":""} · ${(PH().reduce((a,x)=>a+x[1],0)*MC.reps).toFixed(0)} s par série · ${MC.slow} / ${MC.fast}`}
-function mBall(pos){$("#ball").style.top=(12+pos*76)+"%"}
+function mBall(pos){const b=$("#ball").style;if(MC.hz){b.top="50%";b.left=(8+pos*84)+"%"}else{b.left="50%";b.top=(12+pos*76)+"%"}}
 function mBtns(){$("#mSet").style.display=M.run?"none":"";$("#mBig").style.fontSize=M.run?"clamp(80px,22vw,220px)":"";$("#mStart").style.display=M.run?"none":"";["mPause","mStop"].forEach(id=>$("#"+id).style.display=M.run?"":"none");$("#mPause").textContent=M.paused?"▶ Reprendre":"❙❙ Pause"}
 $("#mStart").onclick=()=>{ac();if(!PH().length)return;fsOn();M.run=true;M.paused=false;M.rep=1;M.set=1;M.seq=PH();M.pi=-1;M.phase="prep";M.t0=now();M.dur=3;M.last=null;mBtns();wake(true);say("Préparez-vous")};
 $("#mPause").onclick=()=>{if(!M.paused){M.paused=true;M.pauseAt=now()}else{M.paused=false;M.t0+=now()-M.pauseAt}mBtns()};
