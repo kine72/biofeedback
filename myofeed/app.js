@@ -769,7 +769,7 @@ function stopSeries(done){ if(!series.running) return; series.running=false; ser
   if(settings.goal==="ladder"&&r.length){ const lv=ladderLv(); sum.paliers=lv.map((c,k)=>c+" % : "+Math.round(r.reduce((a,x)=>a+(x.paliers?x.paliers[k].inT:0),0)/r.length)+" %").join(" · "); }
   if(hzRun>=50) sum.frequence=hzRun+" Hz";
   const a=recorder.end(sum);
-  if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; }
+  if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; a.startTrials=series.startCmvRes?series.startCmvRes.trials:null; }
   store.set("session",recorder.activities); store.set("draft",null);
   if(done){ audio.success(); spawn(W/2,H/2,"#fde047",90,9); }
   renderAside();
@@ -1427,6 +1427,15 @@ function updateAsideLive(){
     + (recorder.cur&&recorder.cur.kind==="free"? `<div class="small" style="color:var(--bad);margin-top:6px">● REC ${Math.round((perf()-recorder.cur.t0)/1000)} s</div>`:"");
 }
 
+/* CMV au fil de la séance (03/12) : un point par prise (départ, contrôles, fin), verdict départ → dernière prise : monte > +5 %, baisse (fatigue) < −10 %, sinon stable */
+function cmvEvoHTML(P,unit,fmt){ P=(P||[]).filter(p=>p&&p.v>0); if(P.length<2) return "";
+  const b=P[0].v, pc=p=>(p.v/b-1)*100, last=P[P.length-1], d=pc(last), col=x=>x>5?"#22c55e":x<-10?"#f43f5e":"#94a3b8";
+  const vd=d>5?["↗","Monte"]:d<-10?["↘","Baisse (fatigue)"]:["→","Stable"];
+  const W=560,H=150,L=50,R=W-50,T=16,B=92,vs=P.map(p=>p.v),mx=Math.max(...vs)*1.05,mn=Math.min(...vs)*0.95,y=v=>(B-(v-mn)/Math.max(1e-9,mx-mn)*(B-T)).toFixed(1),x=i=>(L+i*(R-L)/(P.length-1)).toFixed(1);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;margin:6px 0"><line x1="${L-30}" x2="${R+30}" y1="${y(b)}" y2="${y(b)}" stroke="#8c9bbd" stroke-dasharray="4 4"/><text x="${R+30}" y="${y(b)-5}" text-anchor="end" font-size="11" fill="#8c9bbd">niveau du départ</text><polyline fill="none" stroke="${col(d)}" stroke-width="2.5" points="${P.map((p,i)=>x(i)+","+y(p.v)).join(" ")}"/>`;
+  P.forEach((p,i)=>{const q=pc(p); s+=`<circle cx="${x(i)}" cy="${y(p.v)}" r="5" fill="${i?col(q):"#e8eefc"}"/><text x="${x(i)}" y="${B+24}" text-anchor="middle" font-size="12" fill="#c7d2e6">${esc(p.l)}</text><text x="${x(i)}" y="${B+41}" text-anchor="middle" font-size="12" font-weight="700" fill="${i?col(q):"#c7d2e6"}">${fmt(p.v)}${i?" · "+(q>0?"+":"")+q.toFixed(0)+" %":" "+unit}</text>`});
+  const tr=P.filter(p=>p.t&&p.t.length>1).map(p=>p.l+" "+p.t.map(fmt).join(" / ")).join(" · ");
+  return `<div class="card cmvevo"><h3>CMV au fil de la séance</h3><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-weight:700;background:${col(d)}26;color:${col(d)}">${vd[0]} ${vd[1]} : ${(d>0?"+":"")+d.toFixed(0)} % entre ${esc(P[0].l.toLowerCase())} et ${esc(last.l.toLowerCase())}</div>${s}<div class="small muted">Meilleur essai de chaque prise, en ${unit}${tr?". Essais : "+tr:""}. Monte au-delà de +5 %, baisse (fatigue) sous −10 %.</div></div>`; }
 function renderBilan(){
   const el=$("#bilan"); const acts=recorder.activities.slice().reverse();
   const pat=$("#patient").value||"—";
@@ -1443,7 +1452,8 @@ function renderBilan(){
       h+=`<table><tr><th>Rép.</th><th>Seuil</th><th>Pic %</th><th>Moyenne %</th><th>Temps en cible</th>${hasMs?"<th>Montée au seuil</th>":""}<th></th></tr>${a.reps.map(r=>`<tr><td>${r.set&&a.meta?.sets>1?r.set+"·":""}${r.rep}</td><td>${r.seuil??"—"}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT} %</td>${hasMs?`<td>${r.ms_seuil!=null?r.ms_seuil+" ms":"—"}</td>`:""}<td>${r.ok?"★":""}</td></tr>`+(r.paliers?`<tr class="small muted"><td></td><td colspan="${hasMs?6:5}">Paliers : ${r.paliers.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inT+" % dans la cible)").join(" · ")}</td></tr>`:"")).join("")}</table>`;
       if(hasMs){ const v=a.reps.map(r=>r.ms_seuil).filter(x=>x!=null); h+=`<p class="small">Montée au seuil (début de contraction → seuil) : moyenne <b>${Math.round(v.reduce((x,y)=>x+y,0)/v.length)} ms</b>, meilleure <b>${Math.min(...v)} ms</b>${a.summary?.frequence?" · acquisition "+esc(a.summary.frequence):" · à 20 Hz, temps à ± 50 ms"}</p>`; } }
     if(a.ami){ const F=a.ami.type==="flash"; h+=`<table><tr><th>${F?"Série":"Rép."}</th>${F?"<th>Contractions</th><th>Pic moyen</th><th>Pic max</th><th>Évolution des pics</th>":"<th>Tenu</th><th>Activation moy.</th><th>Chute début → fin</th>"}</tr>${a.ami.results.map((r,i)=>`<tr><td>${i+1}</td>${F?`<td>${r.n}</td><td>${r.meanPk.toFixed(0)} %</td><td>${r.maxPk.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`:`<td>${r.held.toFixed(1)} s</td><td>${r.mean.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`}</tr>`).join("")}</table>`; }
-    if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1)+" (rép. "+c.afterRep+")",c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]);
+    if(a.startMvc&&((a.controls&&a.controls.length)||a.endCmv)){ h+=cmvEvoHTML([{l:a.startTrials?"Départ":"Calibration",v:a.startMvc,t:a.startTrials}].concat((a.controls||[]).map(c=>({l:"Après rép. "+c.afterRep,v:c.val}))).concat(a.endCmv?[{l:"Fin",v:a.endCmv.val,t:a.endCmv.trials}]:[]),"µV",v=>String(Math.round(v*1000))); }
+    else if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1)+" (rép. "+c.afterRep+")",c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]);
       h+=`<p class="small"><b>Activation maximale au fil de la séance</b> (% de la CMV de départ${a.startMvc?", "+(a.startMvc*1000).toFixed(0)+" µV":""}) :</p><table><tr>${pts.map(q=>`<th>${q[0]}</th>`).join("")}</tr><tr>${pts.map(q=>`<td style="color:${q[1]>=100?"var(--ok)":q[1]>=85?"var(--warn)":"var(--bad)"}">${q[1].toFixed(0)} %</td>`).join("")}</tr></table>${(a.controls||[]).some(c=>c.decision!=="continuer")?`<p class="small muted">Décisions : ${(a.controls||[]).filter(c=>c.decision!=="continuer").map(c=>"rép. "+c.afterRep+" → "+c.decision).join(", ")}</p>`:""}<p class="small muted">Une hausse évoque une levée d'inhibition, une baisse la fatigue (ou une électrode qui a bougé). Les deux peuvent se compenser.</p>`; }
     h+=`</div>`;
   });

@@ -91,3 +91,8 @@ test("lot du 03/12 : échelle, record de maintien, 50 Hz auto, balle horizontale
   assert.match(g, /id==="hold"\?hold\(o\)/);
   assert.match(chr, /function mHzSet\(\)/);
 });
+
+test("CMV au fil de la séance dans les deux historiques", () => {
+  for (const f of ["isofeed/app.js", "myofeed/app.js"]) assert.match(read(f), /function cmvEvoHTML\(P,unit,fmt\)/);
+  assert.match(read("myofeed/app.js"), /"µV",v=>String\(Math\.round\(v\*1000\)\)/);
+});

@@ -1,4 +1,4 @@
-const C="isofeed-v20";
+const C="isofeed-v21";
 const PREFIX="isofeed-";const F=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","./jspdf.umd.min.js","./app.js","../shared/bfstore.js","../shared/brand.js","../shared/brand.css","../shared/logo.png","../shared/diag.js","../shared/update.js","../shared/games.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(PREFIX)&&x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
