@@ -403,12 +403,12 @@ function drawBalloon(p){const R=RUN,maxP=RUN.curMax||110,top=40,bot=CH-30,t=now(
   CX.fillStyle="rgba(255,255,255,.75)";FX.clouds.forEach(c=>{c.x-=c.s*1.2;CX.beginPath();CX.arc(c.x,c.y,28*c.s,0,7);CX.arc(c.x+30*c.s,c.y+6,22*c.s,0,7);CX.arc(c.x-28*c.s,c.y+8,20*c.s,0,7);CX.fill()});FX.clouds=FX.clouds.filter(c=>c.x>-120);
   const bx=CW*0.3,by=yOf(p,top,bot,maxP);
   if(ct!=null){const y1=zm?yOf(ct+tol,top,bot,maxP):top,y2=yOf(zm?ct-tol:ct,top,bot,maxP);CX.fillStyle="rgba(255,255,255,.18)";CX.fillRect(0,y1,CW,y2-y1);CX.strokeStyle="rgba(255,255,255,.6)";CX.setLineDash([8,8]);CX.strokeRect(-2,y1,CW+4,y2-y1);CX.setLineDash([]);
-    if(R.phase==="work"||R.phase==="game"){if(Math.random()<0.04){const ft=futureTarget(2)??ct;FX.stars.push({x:CW+20,y:yOf(ft+(zm?0:8),top,bot,maxP),got:false})}}}
+    if(R.phase==="work"||R.phase==="game"){if(Math.random()<0.04){const ft=futureTarget(2)??ct;FX.stars.push({x:CW+20,y:yOf(ft+(zm?0:8),top,bot,maxP),got:false});FX.spawned=(FX.spawned||0)+1}}}
   FX.stars.forEach(s=>{s.x-=(CW*0.7)/120;if(!s.got&&Math.abs(s.x-bx)<26&&Math.abs(s.y-by)<34){s.got=true;FX.score++;beep(1320,0.06,0.15)}
     if(!s.got)starShape(s.x,s.y,14)});FX.stars=FX.stars.filter(s=>s.x>-30&&!s.got);
   CX.strokeStyle="#555";CX.lineWidth=1.5;CX.beginPath();CX.moveTo(bx,by+34);CX.quadraticCurveTo(bx-8,by+60,bx,by+80);CX.stroke();
   const inz=inZ(p,ct);CX.fillStyle=ct==null?"#ff6f91":inz?"#ff1f5a":"#ffb3c6";CX.beginPath();CX.ellipse(bx,by,26,34,0,0,7);CX.fill();CX.fillStyle="rgba(255,255,255,.5)";CX.beginPath();CX.ellipse(bx-9,by-12,6,10,-.4,0,7);CX.fill();
-  starShape(32,CH-30,14);CX.fillStyle="#fff";CX.font="bold 26px system-ui";CX.fillText(FX.score,54,CH-20)}
+  CX.fillStyle="rgba(11,18,32,.55)";CX.fillRect(14,CH-56,250,44);starShape(36,CH-34,14);CX.fillStyle="#fff";CX.font="bold 24px system-ui";CX.textAlign="left";CX.textBaseline="alphabetic";CX.fillText(FX.score+" attrapées / "+(FX.spawned||0),58,CH-25)}
 function drawMini(p,ct){const maxP=RUN.curMax||110,top=60,bot=CH-60,x=14,w=26;CX.fillStyle="rgba(0,0,0,.35)";CX.fillRect(x,top,w,bot-top);const y=yOf(p,top,bot,maxP);CX.fillStyle=ct==null?"#ffb020":inZ(p,ct)?"#3ddc84":"#ff5a5f";CX.fillRect(x+3,y,w-6,bot-y);
   if(ct!=null){const yt=yOf(ct,top,bot,maxP);CX.fillStyle="#fff";CX.fillRect(x-4,yt-1.5,w+8,3);CX.font="bold 13px system-ui";CX.fillText(Math.round(ct)+"%",x+w+6,yt+5)}}
 function drawWall(p){const R=RUN,ct=curTarget(),inz=inZ(p,ct);
@@ -554,7 +554,10 @@ async function startSession(){
     if($("#sPost").checked){RUN.demoFatigue=0.88;sess.post=await runCMV("CMV de fin",sess.pre?.best?.peak||ref,sess.pre?"Départ":"Réf.",{gate:true,single:true});persistSess(sess)}
     if($("#sEva").checked)sess.eva.post=await askEva("Douleur APRÈS l'exercice");
     sess.complete=true;
-  }catch(e){if(!(e instanceof Abort)){console.error(e);log("Erreur",e.message)}}
+  }catch(e){if(!(e instanceof Abort)){console.error(e);log("Erreur",e.message)}
+    else if(sess.reps.length&&!sess.post&&(DEV.mode==="ble"||DEV.mode==="demo")){ /* séance interrompue : proposer la CMV de fin (03/12) */
+      RUN.aborted=false;try{const v=await waitChoice(`<b>Séance interrompue</b><br>Mesurer la CMV de fin maintenant, pour comparer au départ ?<div class="row" style="margin-top:10px"><button class="pri" onclick="RUN.choice('cmv')">📏 Mesurer la CMV de fin</button><button onclick="RUN.choice('no')">Terminer sans</button></div>`);
+        if(v==="cmv"){sess.post=await runCMV("CMV de fin",sess.pre?.best?.peak||sess.ref,sess.pre?"Départ":"Réf.",{gate:true,single:true});sess.post.afterStop=true;persistSess(sess)}}catch(e2){}}}
   closeRunner();
   const pt0=patient();if(pt0&&pt0.lastSetup&&pt0.lastSetup.sid===sess.id){pt0.lastSetup.params.intensity=RUN.intensity||p.intensity}
   if(sess.pre||sess.reps.length||sess.post){persistSess(sess);showReport(sess.id)}else{DB.sessions=DB.sessions.filter(x=>x!==sess);save()}
@@ -601,7 +604,7 @@ function cmvTable(trials,cv){const bi=trials.reduce((bi,t,i)=>t.peak>trials[bi].
 async function runExercise(p,ref,sess){
   RUN.forceView=null;RUN.ref=ref;RUN.tol=p.tol;RUN.fbMode=modeOf(p);RUN.pattern=p.pattern;RUN.work=p.work;RUN.proto={...p};RUN.sess=sess;RUN.repFb=null;warnShort();
   setIntensity(p.intensity,true);RUN.adjustable=p.pattern!=="explosif";showAdj();
-  RUN.tHist=[];FX.score=0;FX.stars=[];FX.fall=[];RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;
+  RUN.tHist=[];FX.score=0;FX.spawned=0;FX.stars=[];FX.fall=[];RUN.goodT=0;RUN.health=1;RUN.lastBroken=null;RUN.wallDone=false;RUN.gardenDone=false;
   RUN.goalTime=Math.max(10,p.sets*p.reps*Math.max(1,p.work-1)*0.85);
   sess.controls=sess.controls||[];sess.intensityChanges=[];
   const total=p.sets*p.reps,ctrl=S().ctrl;let k=0;
@@ -612,11 +615,11 @@ async function runExercise(p,ref,sess){
   outer: for(let s=0;s<p.sets;s++){for(let r=0;r<p.reps;r++){k++;
     say(p.pattern==="explosif"?"Explosez !":"Tirez");beep(1046,0.2);
     RUN.intLog=[[0,RUN.intensity]];RUN.repK=k;RUN.repN=total;RUN.setK=s+1;RUN.setN=p.sets;
-    const rec=recStart();
+    const rec=recStart();const st0=[FX.score,FX.spawned||0];
     await phase("work",p.work,{label:`Travail ${k}/${total}`,info:()=>(p.sets>1?`Série ${s+1}/${p.sets} · `:"")+exInfo()});
     recStop(rec);beep(523,0.25);
     const lg=RUN.intLog.slice();const tgtAt=tt=>{let I=lg[0][1];for(const e of lg)if(e[0]<=tt)I=e[1];return targetFn({...p,intensity:I})(tt)};
-    const a=analyzeRep(rec,tgtAt,RUN.ref,p.tol,p.pattern,p.work,RUN.fbMode);a.set=s+1;a.rep=r+1;a.intensity=RUN.intensity;a.ref=RUN.ref;if(RUN.repFb&&RUN.repFb.key===k+"|"+RUN.repFb.view){try{a.fb={vue:RUN.repFb.view,...RUN.repFb.result().metrics}}catch(e){}}a.trace=downsample(rec,20);sess.reps.push(a);persistSess(sess);
+    const a=analyzeRep(rec,tgtAt,RUN.ref,p.tol,p.pattern,p.work,RUN.fbMode);a.set=s+1;a.rep=r+1;a.intensity=RUN.intensity;a.ref=RUN.ref;if(RUN.repFb&&RUN.repFb.key===k+"|"+RUN.repFb.view){try{a.fb={vue:RUN.repFb.view,...RUN.repFb.result().metrics}}catch(e){}}else if(RUN.view==="balloon"&&(FX.spawned||0)>st0[1])a.fb={vue:"ballon",etoiles:FX.score-st0[0],apparues:FX.spawned-st0[1]};a.trace=downsample(rec,20);sess.reps.push(a);persistSess(sess);
     const msg=p.pattern==="explosif"?(a.tReach!=null?`${Math.round(a.tReach*1000)} ms pour ${RUN.intensity} %`:`${RUN.intensity} % non atteint`):`${Math.round(a.inZone)} % ${word}`;
     showMsg(msg,2200,a.inZone>=70||a.tReach!=null?"#3ddc84":"#ffb020");
     const lastRep=r===p.reps-1,lastAll=lastRep&&s===p.sets-1;
@@ -680,6 +683,12 @@ function cmvEvoHTML(P,unit,fmt){ P=(P||[]).filter(p=>p&&p.v>0); if(P.length<2) r
   P.forEach((p,i)=>{const q=pc(p); s+=`<circle cx="${x(i)}" cy="${y(p.v)}" r="5" fill="${i?col(q):"#e8eefc"}"/><text x="${x(i)}" y="${B+24}" text-anchor="middle" font-size="12" fill="#c7d2e6">${esc(p.l)}</text><text x="${x(i)}" y="${B+41}" text-anchor="middle" font-size="12" font-weight="700" fill="${i?col(q):"#c7d2e6"}">${fmt(p.v)}${i?" · "+(q>0?"+":"")+q.toFixed(0)+" %":" "+unit}</text>`});
   const tr=P.filter(p=>p.t&&p.t.length>1).map(p=>p.l+" "+p.t.map(fmt).join(" / ")).join(" · ");
   return `<div class="card cmvevo"><h3>CMV au fil de la séance</h3><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-weight:700;background:${col(d)}26;color:${col(d)}">${vd[0]} ${vd[1]} : ${(d>0?"+":"")+d.toFixed(0)} % entre ${esc(P[0].l.toLowerCase())} et ${esc(last.l.toLowerCase())}</div>${s}<div class="small muted">Meilleur essai de chaque prise, en ${unit}${tr?". Essais : "+tr:""}. Monte au-delà de +5 %, baisse (fatigue) sous −10 %.</div></div>`; }
+/* CMV de fin mesurée après coup depuis l'historique, le jour même (03/12) : les essais s'ajoutent, la meilleure est gardée */
+function sameDay(t){const a=new Date(t),b=new Date();return a.toDateString()===b.toDateString()}
+async function lateCmv(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;if(!(DEV.mode==="ble"||DEV.mode==="demo")){toast("Connectez le Tindeq d'abord");return}
+  openRunner([]);try{const r=await runCMV("CMV de fin (après coup)",s.pre?.best?.peak||s.ref,s.pre?"Départ":"Réf.",{gate:true,single:true});
+    if(s.post&&s.post.trials){const tr=s.post.trials.concat(r.trials);const best=tr.reduce((m,x)=>x.peak>m.peak?x:m,tr[0]);s.post={...s.post,trials:tr,best,late:true}}else s.post={...r,late:true};persistSess(s)}catch(e){if(!(e instanceof Abort))console.error(e)}
+  closeRunner();showReport(id)}
 function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;const pt=DB.patients.find(p=>p.id===s.pid)||{name:"?"};const p=s.protocol;
   const pre=s.pre?.best,post=s.post?.best;
   const row=(lbl,a,b,f,mode)=>`<tr><td>${lbl}</td><td>${a!=null?f(a):"—"}</td><td>${b!=null?f(b):"—"}</td><td>${a!=null&&b!=null&&a?(mode==="pts"?`${b-a>0?"+":""}${(b-a).toFixed(1)} pt`:`<span class="${dCls(mode==="inv"?a-b:b-a)}">${pct(b,a)>0?"+":""}${pct(b,a).toFixed(1)} %</span>`):"—"}</td></tr>`;
@@ -688,7 +697,7 @@ function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;cons
     <div class="noprint" style="text-align:right;flex:2"><button class="sm" onclick="window.print()">🖨 Imprimer / PDF</button> <button class="sm" onclick="exportSessCsv('${s.id}')">⬇ CSV</button> <button class="sm bad" onclick="delSession('${s.id}')">Supprimer</button></div></div>
     <div class="kpi" style="margin-top:12px"><div><span class="muted small">Zone</span><b>${esc(s.zone)} ${s.side!=="-"?s.side:""}</b></div><div><span class="muted small">Protocole</span><b style="font-size:16px">${esc(p.name)}${s.modified?' <span class="tag">modifié</span>':""}</b><span class="small muted">${protoLine(p)}</span></div>
     <div><span class="muted small">Référence (100 %)</span><b>${s.ref?fmtF(s.ref)+" "+uF():"—"}</b><span class="small muted">${s.controls?.some(c=>c.decision==="nouvelle réf.")?"nouvelle référence prise en cours de séance":s.refFromLast?"dernière CMV enregistrée":"CMV de départ du jour"}</span></div>${s.complete?"":'<div><span class="muted small">Statut</span><b style="color:var(--warn)">Interrompue</b></div>'}${s.interruptions?`<div><span class="muted small">Coupures Bluetooth</span><b style="color:var(--ac)">${s.interruptions}</b></div>`:""}</div></div>`;
-  {const P=[pre?{l:"Départ",v:pre.peak,t:(s.pre.trials||[]).map(t=>t.peak)}:s.ref?{l:"Référence",v:s.ref}:null].concat((s.controls||[]).map(c=>({l:"Après rép. "+c.afterRep,v:c.peak}))).concat(post?[{l:"Fin",v:post.peak,t:(s.post.trials||[]).map(t=>t.peak)}]:[]);h+=cmvEvoHTML(P,uF(),v=>fmtF(v))}
+  {const P=[pre?{l:"Départ",v:pre.peak,t:(s.pre.trials||[]).map(t=>t.peak)}:s.ref?{l:"Référence",v:s.ref}:null].concat((s.controls||[]).map(c=>({l:"Après rép. "+c.afterRep,v:c.peak}))).concat(post?[{l:"Fin",v:post.peak,t:(s.post.trials||[]).map(t=>t.peak)}]:[]);h+=cmvEvoHTML(P,uF(),v=>fmtF(v));if(sameDay(s.date)&&(pre||s.ref))h+=`<div class="card"><button class="pri" onclick="lateCmv('${s.id}')">📏 ${post?"Remesurer":"Mesurer"} la CMV de fin maintenant</button><div class="small muted">Le jour même seulement : si la CMV de fin a été faite trop vite ou oubliée. Les essais s'ajoutent, la meilleure est gardée.${post&&s.post.late?" (déjà remesurée après coup)":""}</div></div>`}
   if(pre||post){h+=`<div class="card"><h3>CMV de départ / de fin</h3><table><tr><th></th><th>Départ</th><th>Fin</th><th>Écart</th></tr>
     ${row("Pic ("+uF()+")",pre?.peak,post?.peak,v=>fmtF(v))}
     ${bw?row("Pic (% poids corporel)",pre?.peak,post?.peak,v=>(v/bw*100).toFixed(0)+" %"):""}
@@ -714,7 +723,7 @@ function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;cons
       <p class="small muted" style="margin:10px 0 2px">${ex?"Pic de chaque répétition (% CMV)":(modeOf(p)==="zone"?"Temps dans la zone":"Temps au-dessus du seuil")+" par répétition (%)"}</p>
       ${svgBars(s.reps.map(r=>ex?r.peakPct:r.inZone),{yMax:ex?Math.max(100,...s.reps.map(r=>r.peakPct)):100,col:v=>ex?"#4aa8ff":v>=70?"#3ddc84":v>=40?"#ffb020":"#ff5a5f"})}
       <table style="margin-top:8px"><tr><th>Rép.</th><th>Seuil</th><th>Moy. (${uF()})</th><th>% CMV</th><th>Pic</th>${ex?"<th>Délai</th>":`<th>${modeOf(p)==="zone"?"Zone":"Au-dessus"}</th><th>CV</th>`}</tr>
-      ${s.reps.map((r,i)=>`<tr><td>${p.sets>1?r.set+"·"+r.rep:i+1}</td><td>${r.intensity??p.intensity} %</td><td>${fmtF(r.mean)}</td><td>${Math.round(r.meanPct)}</td><td>${fmtF(r.peak)}</td>${ex?`<td>${r.tReach!=null?Math.round(r.tReach*1000)+" ms":"—"}</td>`:`<td>${Math.round(r.inZone)} %</td><td>${r.cv.toFixed(1)} %</td>`}</tr>`+(r.steps?`<tr class="small muted"><td></td><td colspan="7">Paliers : ${r.steps.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inZone+" % dans la zone)").join(" · ")}</td></tr>`:"")).join("")}</table>${s.reps.some(r=>r.steps)?(()=>{const n=s.reps.filter(r=>r.steps);return `<p class="small">Moyenne par palier : ${n[0].steps.map((q,k)=>q.cible+" % : <b>"+Math.round(mean(n.map(r=>r.steps[k].inZone)))+" %</b> dans la zone").join(" · ")}</p>`})():""}</div>`}
+      ${s.reps.map((r,i)=>`<tr><td>${p.sets>1?r.set+"·"+r.rep:i+1}</td><td>${r.intensity??p.intensity} %</td><td>${fmtF(r.mean)}</td><td>${Math.round(r.meanPct)}</td><td>${fmtF(r.peak)}</td>${ex?`<td>${r.tReach!=null?Math.round(r.tReach*1000)+" ms":"—"}</td>`:`<td>${Math.round(r.inZone)} %</td><td>${r.cv.toFixed(1)} %</td>`}</tr>`+(r.fb&&r.fb.vue==="ballon"?`<tr class="small muted"><td></td><td colspan="7">🎈 ★ ${r.fb.etoiles} attrapées / ${r.fb.apparues}</td></tr>`:"")+(r.steps?`<tr class="small muted"><td></td><td colspan="7">Paliers : ${r.steps.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inZone+" % dans la zone)").join(" · ")}</td></tr>`:"")).join("")}</table>${s.reps.some(r=>r.steps)?(()=>{const n=s.reps.filter(r=>r.steps);return `<p class="small">Moyenne par palier : ${n[0].steps.map((q,k)=>q.cible+" % : <b>"+Math.round(mean(n.map(r=>r.steps[k].inZone)))+" %</b> dans la zone").join(" · ")}</p>`})():""}</div>`}
   h+=`<div class="card"><h3>Notes</h3><textarea id="rNotes" rows="3" placeholder="Remarques cliniques…">${esc(s.notes)}</textarea></div>
      <div class="noprint" style="text-align:center"><button onclick="go('vHistory')">← Historique</button> <button class="pri" onclick="go('vSession')">Nouvelle séance</button></div>`;
   $("#vReport").innerHTML=h;$("#rNotes").onchange=e=>{s.notes=e.target.value;save()};go("vReport");}

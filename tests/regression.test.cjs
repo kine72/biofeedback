@@ -96,3 +96,13 @@ test("CMV au fil de la séance dans les deux historiques", () => {
   for (const f of ["isofeed/app.js", "myofeed/app.js"]) assert.match(read(f), /function cmvEvoHTML\(P,unit,fmt\)/);
   assert.match(read("myofeed/app.js"), /"µV",v=>String\(Math\.round\(v\*1000\)\)/);
 });
+
+test("04/12 : CMV de fin proposée à l'arrêt, CMV après coup, étoiles du ballon", () => {
+  const iso = read("isofeed/app.js"), myo = read("myofeed/app.js");
+  assert.match(iso, /async function lateCmv\(id\)/);
+  assert.match(iso, /Séance interrompue/);
+  assert.match(iso, /attrapées \/ "\+\(FX\.spawned\|\|0\)/);
+  assert.match(myo, /function lateCmvM\(t\)/);
+  assert.match(myo, /Séance interrompue/);
+  assert.match(myo, /if\(series\.late\)\{/);
+});

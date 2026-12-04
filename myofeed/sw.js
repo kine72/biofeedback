@@ -1,4 +1,4 @@
-const C="myofeed-v31";
+const C="myofeed-v32";
 const PREFIX="myofeed-";
 const FILES=["./","./index.html","./manifest.json","./icon.svg","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./app.js","../shared/bfstore.js","../shared/brand.js","../shared/brand.css","../shared/logo.png","../shared/diag.js","../shared/update.js","../shared/games.js","../isofeed/jspdf.umd.min.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(FILES.map(f=>c.add(f).catch(()=>{})))));self.skipWaiting();});

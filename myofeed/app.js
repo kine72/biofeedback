@@ -760,7 +760,11 @@ function startSeries(){ if(!connected().length){ toast("Connectez un capteur (ou
   if(settings.startCmv){ series.phase="startgate"; series.phaseDur=1e9; }
   if(settings.fast) fastOn();
   warnShortMyo(); savePatientSetup(); saveDraft(); renderAside(); }
-function stopSeries(done){ if(!series.running) return; series.running=false; series.paused=false; series.phase="done"; const hzRun=settings.rate; fastOff();
+function stopSeries(done){ if(!series.running) return;
+  if(series.late){ const t=series.late; series.late=null; series.running=false; series.paused=false; series.phase="done"; const a=recorder.activities.find(x=>x.time===t);
+    if(a&&series.endCmv){ const tr=((a.endCmv&&a.endCmv.trials)||[]).concat(series.endCmv.trials), best=Math.max(...tr); a.endCmv={val:best,pct:a.startMvc?best/a.startMvc*100:0,trials:tr,late:true}; a.summary=a.summary||{}; a.summary.cmv_fin_vs_depart=(a.endCmv.pct-100>0?"+":"")+(a.endCmv.pct-100).toFixed(0)+" % (mesurée après coup)"; store.set("session",recorder.activities); toast("CMV de fin ajoutée à la séance"); }
+    series.endCmv=null; series.endTrials=[]; renderAside(); setMode("bilan"); return; }
+  series.running=false; series.paused=false; series.phase="done"; const hzRun=settings.rate; fastOff();
   const r=series.reps, n=r.length||1; const avg=k=>r.reduce((a,x)=>a+x[k],0)/n;
   const sum={reps:r.length, pic_moyen:avg("peak").toFixed(0)+" %", moyenne_maintien:avg("mean").toFixed(0)+" %", temps_en_cible:avg("inT").toFixed(0)+" %", reussies:r.filter(x=>x.ok).length+"/"+r.length};
   if(series.endCmv) sum.cmv_fin_vs_depart=(series.endCmv.pct-100>0?"+":"")+(series.endCmv.pct-100).toFixed(0)+" %";
@@ -768,6 +772,7 @@ function stopSeries(done){ if(!series.running) return; series.running=false; ser
   { const ms=r.map(x=>x.ms_seuil).filter(v=>v!=null); if(ms.length&&settings.fast){ sum.montee_moyenne=Math.round(ms.reduce((a,v)=>a+v,0)/ms.length)+" ms"; sum.montee_meilleure=Math.min(...ms)+" ms"; } }
   if(settings.goal==="ladder"&&r.length){ const lv=ladderLv(); sum.paliers=lv.map((c,k)=>c+" % : "+Math.round(r.reduce((a,x)=>a+(x.paliers?x.paliers[k].inT:0),0)/r.length)+" %").join(" · "); }
   if(hzRun>=50) sum.frequence=hzRun+" Hz";
+  if(series.interrupted){ sum.interrompue="oui (CMV de fin mesurée après l'arrêt)"; series.interrupted=false; }
   const a=recorder.end(sum);
   if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; a.startTrials=series.startCmvRes?series.startCmvRes.trials:null; }
   store.set("session",recorder.activities); store.set("draft",null);
@@ -1385,7 +1390,7 @@ function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("d
   on("rbLaunch","click",()=>stg()?startLaunch():endLaunch()); on("rbAgain","click",()=>stg()?startAgain():endAgain()); on("rbOk","click",()=>stg()?startValidate():endValidate());
   on("rbView","change",e=>{ settings.seriesView=e.target.value; saveSettings(); warnShortMyo(); runBarKey=""; });
   on("rbFreeze","click",toggleFreeze);
-  on("rbStop","click",()=>{ if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); else if(game.running) endGame(false); else if(rocket.running) stopRocket(false); }); }
+  on("rbStop","click",()=>{ if(series.running&&!series.late&&series.k>0&&connected()[0]&&connected()[0].mvc&&!["endprep","endgate","end","endres"].includes(series.phase)){ series.paused=true; choice(`<h2>Séance interrompue</h2><p>Mesurer la CMV de fin maintenant, pour comparer au départ ?</p>`,[["Terminer sans",()=>stopSeries(false)],["📏 Mesurer la CMV de fin",()=>{ series.paused=false; series.interrupted=true; setPhase("endprep",Math.min(30,settings.endRest||120)); },"primary"]]); return; } if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); else if(game.running) endGame(false); else if(rocket.running) stopRocket(false); }); }
 /* ---------- Travail chronométré en Jauge / Courbe ---------- */
 let timedOpen=false;
 const timed={on:false,phase:"",t:0,dur:30,rep:0,reps:1,rest:30,res:[]};
@@ -1436,6 +1441,11 @@ function cmvEvoHTML(P,unit,fmt){ P=(P||[]).filter(p=>p&&p.v>0); if(P.length<2) r
   P.forEach((p,i)=>{const q=pc(p); s+=`<circle cx="${x(i)}" cy="${y(p.v)}" r="5" fill="${i?col(q):"#e8eefc"}"/><text x="${x(i)}" y="${B+24}" text-anchor="middle" font-size="12" fill="#c7d2e6">${esc(p.l)}</text><text x="${x(i)}" y="${B+41}" text-anchor="middle" font-size="12" font-weight="700" fill="${i?col(q):"#c7d2e6"}">${fmt(p.v)}${i?" · "+(q>0?"+":"")+q.toFixed(0)+" %":" "+unit}</text>`});
   const tr=P.filter(p=>p.t&&p.t.length>1).map(p=>p.l+" "+p.t.map(fmt).join(" / ")).join(" · ");
   return `<div class="card cmvevo"><h3>CMV au fil de la séance</h3><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-weight:700;background:${col(d)}26;color:${col(d)}">${vd[0]} ${vd[1]} : ${(d>0?"+":"")+d.toFixed(0)} % entre ${esc(P[0].l.toLowerCase())} et ${esc(last.l.toLowerCase())}</div>${s}<div class="small muted">Meilleur essai de chaque prise, en ${unit}${tr?". Essais : "+tr:""}. Monte au-delà de +5 %, baisse (fatigue) sous −10 %.</div></div>`; }
+/* CMV de fin mesurée après coup depuis l'historique, le jour même (03/12) : les essais s'ajoutent, la meilleure est gardée */
+function sameDayM(t){ return new Date(t).toDateString()===new Date().toDateString(); }
+function lateCmvM(t){ const a=recorder.activities.find(x=>x.time===t), s=connected()[0]; if(!a) return; if(!s){ toast("Connectez le muscleBAN d'abord"); return; } if(series.running){ toast("Une séance est en cours"); return; }
+  Object.assign(series,{late:t,running:true,paused:false,k:0,reps:[],controls:[],endTrials:[],endCmv:null,buf:[],startMvc:a.startMvc}); setMode("series"); setPhase("endgate",1e9); renderAside(); }
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest(".lateCmv"); if(b) lateCmvM(+b.dataset.t); });
 function renderBilan(){
   const el=$("#bilan"); const acts=recorder.activities.slice().reverse();
   const pat=$("#patient").value||"—";
@@ -1449,9 +1459,10 @@ function renderBilan(){
     if(a.meta&&a.meta.lo!=null) h+=`<p class="small muted">${a.meta.goal==="above"?"Seuil de départ : "+a.meta.lo+" % CMV (vert au-dessus)":"Zone cible : "+(a.meta.goal==="below"?"sous "+a.meta.lo:a.meta.lo+"–"+a.meta.hi)+" % CMV"}</p>`;
     if(a.samples&&a.samples.length) h+=`<canvas data-k="${recorder.activities.length-1-k}"></canvas>`;
     if(a.reps&&a.reps.length){ const hasMs=a.reps.some(r=>r.ms_seuil!=null), hasPal=a.reps.some(r=>r.paliers);
-      h+=`<table><tr><th>Rép.</th><th>Seuil</th><th>Pic %</th><th>Moyenne %</th><th>Temps en cible</th>${hasMs?"<th>Montée au seuil</th>":""}<th></th></tr>${a.reps.map(r=>`<tr><td>${r.set&&a.meta?.sets>1?r.set+"·":""}${r.rep}</td><td>${r.seuil??"—"}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT} %</td>${hasMs?`<td>${r.ms_seuil!=null?r.ms_seuil+" ms":"—"}</td>`:""}<td>${r.ok?"★":""}</td></tr>`+(r.paliers?`<tr class="small muted"><td></td><td colspan="${hasMs?6:5}">Paliers : ${r.paliers.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inT+" % dans la cible)").join(" · ")}</td></tr>`:"")).join("")}</table>`;
+      h+=`<table><tr><th>Rép.</th><th>Seuil</th><th>Pic %</th><th>Moyenne %</th><th>Temps en cible</th>${hasMs?"<th>Montée au seuil</th>":""}<th></th></tr>${a.reps.map(r=>`<tr><td>${r.set&&a.meta?.sets>1?r.set+"·":""}${r.rep}</td><td>${r.seuil??"—"}</td><td>${r.peak.toFixed(0)}</td><td>${r.mean.toFixed(0)}</td><td>${r.inT} %</td>${hasMs?`<td>${r.ms_seuil!=null?r.ms_seuil+" ms":"—"}</td>`:""}<td>${r.ok?"★":""}</td></tr>`+(r.fb&&r.fb.vue==="ballon"?`<tr class="small muted"><td></td><td colspan="${hasMs?6:5}">🎈 ★ ${r.fb.etoiles} attrapées / ${r.fb.apparues}</td></tr>`:"")+(r.paliers?`<tr class="small muted"><td></td><td colspan="${hasMs?6:5}">Paliers : ${r.paliers.map(q=>q.cible+" % → moy. "+Math.round(q.moy)+" % ("+q.inT+" % dans la cible)").join(" · ")}</td></tr>`:"")).join("")}</table>`;
       if(hasMs){ const v=a.reps.map(r=>r.ms_seuil).filter(x=>x!=null); h+=`<p class="small">Montée au seuil (début de contraction → seuil) : moyenne <b>${Math.round(v.reduce((x,y)=>x+y,0)/v.length)} ms</b>, meilleure <b>${Math.min(...v)} ms</b>${a.summary?.frequence?" · acquisition "+esc(a.summary.frequence):" · à 20 Hz, temps à ± 50 ms"}</p>`; } }
     if(a.ami){ const F=a.ami.type==="flash"; h+=`<table><tr><th>${F?"Série":"Rép."}</th>${F?"<th>Contractions</th><th>Pic moyen</th><th>Pic max</th><th>Évolution des pics</th>":"<th>Tenu</th><th>Activation moy.</th><th>Chute début → fin</th>"}</tr>${a.ami.results.map((r,i)=>`<tr><td>${i+1}</td>${F?`<td>${r.n}</td><td>${r.meanPk.toFixed(0)} %</td><td>${r.maxPk.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`:`<td>${r.held.toFixed(1)} s</td><td>${r.mean.toFixed(0)} %</td><td>${r.drop!=null?(r.drop>0?"+":"")+r.drop.toFixed(0)+" %":"—"}</td>`}</tr>`).join("")}</table>`; }
+    if(a.kind==="series"&&a.startMvc&&sameDayM(a.time)) h+=`<div class="card"><button class="lateCmv primary" data-t="${a.time}">📏 ${a.endCmv?"Remesurer":"Mesurer"} la CMV de fin maintenant</button><p class="small muted">Le jour même seulement : si la CMV de fin a été faite trop vite ou oubliée. Les essais s'ajoutent, la meilleure est gardée.</p></div>`;
     if(a.startMvc&&((a.controls&&a.controls.length)||a.endCmv)){ h+=cmvEvoHTML([{l:a.startTrials?"Départ":"Calibration",v:a.startMvc,t:a.startTrials}].concat((a.controls||[]).map(c=>({l:"Après rép. "+c.afterRep,v:c.val}))).concat(a.endCmv?[{l:"Fin",v:a.endCmv.val,t:a.endCmv.trials}]:[]),"µV",v=>String(Math.round(v*1000))); }
     else if((a.controls&&a.controls.length)||a.endCmv){ const pts=[["Départ",100]].concat((a.controls||[]).map((c,q)=>["C"+(q+1)+" (rép. "+c.afterRep+")",c.pct])).concat(a.endCmv?[["Fin",a.endCmv.pct]]:[]);
       h+=`<p class="small"><b>Activation maximale au fil de la séance</b> (% de la CMV de départ${a.startMvc?", "+(a.startMvc*1000).toFixed(0)+" µV":""}) :</p><table><tr>${pts.map(q=>`<th>${q[0]}</th>`).join("")}</tr><tr>${pts.map(q=>`<td style="color:${q[1]>=100?"var(--ok)":q[1]>=85?"var(--warn)":"var(--bad)"}">${q[1].toFixed(0)} %</td>`).join("")}</tr></table>${(a.controls||[]).some(c=>c.decision!=="continuer")?`<p class="small muted">Décisions : ${(a.controls||[]).filter(c=>c.decision!=="continuer").map(c=>"rép. "+c.afterRep+" → "+c.decision).join(", ")}</p>`:""}<p class="small muted">Une hausse évoque une levée d'inhibition, une baisse la fatigue (ou une électrode qui a bougé). Les deux peuvent se compenser.</p>`; }
