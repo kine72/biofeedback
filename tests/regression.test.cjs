@@ -106,3 +106,13 @@ test("04/12 : CMV de fin proposée à l'arrêt, CMV après coup, étoiles du bal
   assert.match(myo, /Séance interrompue/);
   assert.match(myo, /if\(series\.late\)\{/);
 });
+
+test("04/12 midi : sons partagés, CMV de contrôle sur « Lancer », CMV du jour, effacer l'historique", () => {
+  const snd = read("shared/sound.js"), iso = read("isofeed/app.js"), myo = read("myofeed/app.js");
+  assert.match(snd, /Attente nouvelle CMV/);
+  assert.match(snd, /window\.BFUI = \{ erase: erase, cmvDayHTML: cmvDayHTML \}/);
+  for (const f of ["isofeed/index.html", "myofeed/index.html"]) assert.match(read(f), /shared\/sound\.js/);
+  for (const f of ["isofeed/sw.js", "myofeed/sw.js"]) assert.match(read(f), /shared\/sound\.js/);
+  assert.match(iso, /function cmvTodayIso\(\)/); assert.match(iso, /async function eraseHistory\(\)/); assert.match(iso, /Passer ce contrôle/);
+  assert.match(myo, /function cmvTodayMyo\(\)/); assert.match(myo, /"ctrlgate"/); assert.match(myo, /async function eraseHistoryM\(\)/);
+});

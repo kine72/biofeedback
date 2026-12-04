@@ -60,7 +60,7 @@ function download(name,txt,type="text/plain"){const a=document.createElement("a"
 /* ============ Son et voix ============ */
 let AC=null;
 function beep(f=880,d=0.12,v=0.25){if(!S().beep)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.type="sine";g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
-function say(t){if(!S().voice||!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function say(t){if(!S().voice||!window.speechSynthesis)return;if(window.BFSound)return BFSound.say(t);try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
 function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
 
 /* ============ Signal ============ */
@@ -250,7 +250,7 @@ function demoGoal(){ // patient virtuel
 const RUN={active:false,phase:"",t0:0,dur:0,paused:false,pauseT:0,resolve:null,aborted:false,view:"curve",trace:[],
   elapsed(){return (this.paused?this.pauseT:now())-this.t0},remaining(){return Math.max(0,this.dur-this.elapsed())}};
 class Abort extends Error{}
-function phase(name,dur,opts={}){RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
+function phase(name,dur,opts={}){clearTimeout(RUN.cwT);if(opts.cmvWarn&&window.BFSound)RUN.cwT=setTimeout(()=>{if(RUN.phase===name&&!RUN.aborted)BFSound.cue("cmv")},Math.max(0,dur-30)*1000);RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
   $("#rSkip").style.display=RUN.skippable?"":"none";$("#rSkip").textContent=/rest/.test(name)?"⏭ Passer le repos":"⏭ Passer";
   return new Promise(res=>{RUN.resolve=res}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSkip").style.display="none";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
@@ -589,7 +589,7 @@ async function runCMV(label,prevPeak,prevLbl,opt){
   }
   hideSide();RUN.forceView=null;
   const best=trials.reduce((a,b)=>b.peak>a.peak?b:a);
-  return{trials,best,cv:trials.length>1?sd(trials.map(x=>x.peak))/mean(trials.map(x=>x.peak))*100:0};
+  return{at:Date.now(),trials,best,cv:trials.length>1?sd(trials.map(x=>x.peak))/mean(trials.map(x=>x.peak))*100:0};
 }
 /* Écran de validation avant une CMV : force en direct en très gros, Tare, puis « Lancer la mesure » */
 function zeroThr(prev){return Math.max(1,0.02*(prev||RUN.ref||0))}
@@ -623,21 +623,23 @@ async function runExercise(p,ref,sess){
     const msg=p.pattern==="explosif"?(a.tReach!=null?`${Math.round(a.tReach*1000)} ms pour ${RUN.intensity} %`:`${RUN.intensity} % non atteint`):`${Math.round(a.inZone)} % ${word}`;
     showMsg(msg,2200,a.inZone>=70||a.tReach!=null?"#3ddc84":"#ffb020");
     const lastRep=r===p.reps-1,lastAll=lastRep&&s===p.sets-1;
+    if(lastRep&&window.BFSound)setTimeout(()=>BFSound.cue("serie"),900);
     RUN.nextIsWork=!lastAll;
     if(lastAll)break outer;
     let restLeft=lastRep?p.setRest:p.rest;
     const due=ctrl==="set"?lastRep:(+ctrl>0&&k%(+ctrl)===0);
     const cm=due?" · CMV de contrôle à la fin du repos":"";
-    if(restLeft>0){if(lastRep){say("Repos");await phase("setrest",restLeft,{skippable:true,label:"Repos entre séries",info:`Série ${s+2}/${p.sets} ensuite${cm}`})}
-      else{say("Relâchez");await phase("rest",restLeft,{skippable:true,label:"Repos",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()} · dernière : ${msg}${cm}`})}}
+    if(restLeft>0){if(lastRep){say("Repos");await phase("setrest",restLeft,{skippable:true,cmvWarn:due,label:"Repos entre séries",info:`Série ${s+2}/${p.sets} ensuite${cm}`})}
+      else{say("Relâchez");await phase("rest",restLeft,{skippable:true,cmvWarn:due,label:"Repos",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()} · dernière : ${msg}${cm}`})}}
     if(due){const res=await controlCMV(sess,k);if(res==="stop"){RUN.nextIsWork=false;break outer}
       RUN.nextIsWork=true;await phase("prep",5,{skippable:true,label:"Préparation",info:()=>`Prochaine : ${k+1}/${total} · ${exInfo()}`})}
   }}
   RUN.target=null;RUN.adjustable=false;showAdj();
-  if($("#sPost").checked){say("Repos");await phase("rest",S().postRest||120,{skippable:true,label:"Pause avant la CMV de fin",info:"Capteur connecté · restez en place, même position · comparaison avec la CMV de départ ensuite"})}
+  if($("#sPost").checked){say("Repos");await phase("rest",S().postRest||120,{skippable:true,cmvWarn:true,label:"Pause avant la CMV de fin",info:"Capteur connecté · restez en place, même position · comparaison avec la CMV de départ ensuite"})}
 }
 async function controlCMV(sess,k){
   const st=S(),refPk=sess.pre?.best?.peak||RUN.ref,keep=RUN.forceView,adj=RUN.adjustable;
+  {const g=await waitChoice(`<b>CMV de contrôle</b><br>Après la répétition ${k}. Même position, capteur à zéro.<div class="row" style="margin-top:10px"><button class="pri" onclick="RUN.choice('go')">▶ Lancer la mesure</button><button onclick="RUN.choice('skip')">Passer ce contrôle</button></div>`);hideSide();if(g==="skip")return "skip"}
   RUN.forceView="cmv";RUN.cmvRecord=0;RUN.cmvPrev=refPk;RUN.cmvPrevLbl="Départ :";RUN.adjustable=false;showAdj();
   await phase("cd",3,{label:"CMV de contrôle",info:`après le repos qui suit la répétition ${k} · relâchez`});
   if(st.autoTare)tare(true);
@@ -646,7 +648,7 @@ async function controlCMV(sess,k){
   await phase("pull",st.trialDur,{label:"CMV de contrôle",info:"Contraction maximale !"});
   recStop(r);beep(523,0.3);say("Relâchez");
   const a=analyzePull(r),d=pct(a.peak,refPk);
-  const c={afterRep:k,peak:a.peak,rfd200:a.rfd200,delta:d,decision:"continuer"};sess.controls.push(c);persistSess(sess);
+  const c={afterRep:k,peak:a.peak,rfd200:a.rfd200,delta:d,decision:"continuer",at:Date.now()};sess.controls.push(c);persistSess(sess);
   let res="continue";
   if(d<=-st.ctrlDrop){
     const ch=await waitChoice(`<b style="color:var(--bad);font-size:18px">Baisse de ${Math.abs(d).toFixed(0)} %</b><br>${fmtF(a.peak)} contre ${fmtF(refPk)} ${uF()} au départ : fatigue au-delà du seuil d'alerte (${st.ctrlDrop} %).<div class="row" style="margin-top:10px"><button onclick="RUN.choice('go')">Continuer</button><button onclick="RUN.choice('light')">Alléger (−10 %)</button><button class="bad" onclick="RUN.choice('stop')">Arrêter l'exercice</button></div>`);
@@ -687,7 +689,7 @@ function cmvEvoHTML(P,unit,fmt){ P=(P||[]).filter(p=>p&&p.v>0); if(P.length<2) r
 function sameDay(t){const a=new Date(t),b=new Date();return a.toDateString()===b.toDateString()}
 async function lateCmv(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;if(!(DEV.mode==="ble"||DEV.mode==="demo")){toast("Connectez le Tindeq d'abord");return}
   openRunner([]);try{const r=await runCMV("CMV de fin (après coup)",s.pre?.best?.peak||s.ref,s.pre?"Départ":"Réf.",{gate:true,single:true});
-    if(s.post&&s.post.trials){const tr=s.post.trials.concat(r.trials);const best=tr.reduce((m,x)=>x.peak>m.peak?x:m,tr[0]);s.post={...s.post,trials:tr,best,late:true}}else s.post={...r,late:true};persistSess(s)}catch(e){if(!(e instanceof Abort))console.error(e)}
+    const lg=((s.post&&s.post.lateLog)||[]).concat([{at:Date.now(),peak:r.best.peak}]);if(s.post&&s.post.trials){const tr=s.post.trials.concat(r.trials);const best=tr.reduce((m,x)=>x.peak>m.peak?x:m,tr[0]);s.post={...s.post,trials:tr,best,late:true,lateLog:lg}}else s.post={...r,late:true,lateLog:lg,lateOnly:true};persistSess(s)}catch(e){if(!(e instanceof Abort))console.error(e)}
   closeRunner();showReport(id)}
 function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;const pt=DB.patients.find(p=>p.id===s.pid)||{name:"?"};const p=s.protocol;
   const pre=s.pre?.best,post=s.post?.best;
@@ -741,7 +743,19 @@ function exportSessCsv(id){const s=DB.sessions.find(x=>x.id===id);let t=CSV_HEAD
   download(`isofeed_${(DB.patients.find(p=>p.id===s.pid)||{}).name||"seance"}_${new Date(s.date).toISOString().slice(0,10)}.csv`,"﻿"+t,"text/csv")}
 
 /* ============ Historique ============ */
-function renderHistory(){const ss=DB.sessions.filter(s=>s.pid===DB.current);
+function cmvTodayIso(){const rows=[],td=new Date().toDateString();
+  DB.sessions.filter(s=>s.pid===DB.current&&new Date(s.date).toDateString()===td).forEach(s=>{const base=s.pre?.best?.peak||s.ref,q=esc(s.zone||"")+(s.side&&s.side!=="-"?" "+s.side:""),pc=v=>base?(v/base-1)*100:null,f=v=>fmtF(v);
+    if(s.pre)rows.push({at:s.pre.at||s.date,approx:!s.pre.at,prise:"Départ"+(s.pre.trials&&s.pre.trials.length>1?" ("+s.pre.trials.length+" essais)":""),quoi:q,val:f(s.pre.best.peak),pct:null});
+    (s.controls||[]).forEach(c=>rows.push({at:c.at||s.date,approx:!c.at,prise:"Contrôle après rép. "+c.afterRep,quoi:q,val:f(c.peak),pct:pc(c.peak)}));
+    if(s.post&&!s.post.lateOnly){const p0=s.post.lateLog?s.post.trials.filter((t,i)=>i<s.post.trials.length-s.post.lateLog.length):s.post.trials;const pk=p0&&p0.length?Math.max(...p0.map(t=>t.peak)):s.post.best.peak;rows.push({at:s.post.at||s.date,approx:!s.post.at,prise:"Fin"+(s.post.afterStop?" (après arrêt)":""),quoi:q,val:f(pk),pct:pc(pk)})}
+    (s.post&&s.post.lateLog||[]).forEach(l=>rows.push({at:l.at,prise:"Fin remesurée après coup",quoi:q,val:f(l.peak),pct:pc(l.peak)}))});
+  return BFUI.cmvDayHTML(rows,uF())}
+async function eraseHistory(){const pt=patient(),nP=DB.sessions.filter(s=>s.pid===DB.current).length+DB.evals.filter(e=>e.pid===DB.current).length,nA=DB.sessions.length+DB.evals.length;
+  const r=await BFUI.erase({patient:pt?esc(pt.name):"",nPatient:nP,nAll:nA,canExport:true});if(!r)return;
+  if(r.exp){try{await backupNow()}catch(e){}}
+  if(r.scope==="patient"){DB.sessions=DB.sessions.filter(s=>s.pid!==DB.current);DB.evals=DB.evals.filter(e=>e.pid!==DB.current);DB.games=DB.games.filter(g=>g.pid!==DB.current)}else{DB.sessions=[];DB.evals=[];DB.games=[]}
+  save();toast("Historique effacé");renderHistory()}
+function renderHistory(){try{$("#hToday").innerHTML=cmvTodayIso()}catch(e){}const ss=DB.sessions.filter(s=>s.pid===DB.current);
   const zones=[...new Set(ss.map(s=>s.zone))];const cur=$("#hZone").value;
   $("#hZone").innerHTML=zones.length?zones.map(z=>`<option ${z===cur?"selected":""}>${esc(z)}</option>`).join(""):"<option>—</option>";
   const z=$("#hZone").value;const zs=ss.filter(s=>s.zone===z);
@@ -1081,7 +1095,7 @@ $("#btnPatient").onclick=()=>{const pt=patient();
   $("#pmDel").onclick=()=>{if(DB.patients.length<2){toast("Il faut au moins un patient");return}if(!confirm(`Supprimer ${pt.name} et toutes ses séances ?`))return;DB.sessions=DB.sessions.filter(s=>s.pid!==pt.id);DB.games=DB.games.filter(g=>g.pid!==pt.id);DB.patients=DB.patients.filter(p=>p.id!==pt.id);DB.current=DB.patients[0].id;save();closeModal();refreshAll()}};
 
 /* ============ Réglages ============ */
-function renderSettings(){const s=S();if(window.BF)BF.renderCard($("#bfFolderCard"));
+function renderSettings(){const s=S();if(window.BF)BF.renderCard($("#bfFolderCard"));if(window.BFSound&&$("#bfSoundCard")){$("#bfSoundCard").innerHTML=BFSound.settingsHTML();BFSound.bind($("#bfSoundCard"),renderSettings)}
   $("#btSupport").innerHTML=(navigator.bluetooth?"✓ Web Bluetooth disponible.":"✗ Web Bluetooth absent : utilisez Chrome sur Android, page en https://.")+(window.isSecureContext?"":" ⚠ Page non sécurisée.");
   ["demo","demoAuto","invert","allDevices","autoTare","beep","voice","zoneSnd","debug"].forEach(k=>{const e=$("#st"+k[0].toUpperCase()+k.slice(1));e.checked=!!s[k];e.onchange=()=>{s[k]=e.checked;save();if(k==="demo"){if(e.checked){if(DEV.mode==="ble")disconnect();startDemo()}else disconnect()}setStatus()}});
   [["trials","stTrials"],["trialDur","stTrialDur"],["trialRest","stTrialRest"]].forEach(([k,id])=>{const e=$("#"+id);e.value=s[k];e.onchange=()=>{s[k]=clamp(+e.value||1,+e.min,+e.max);e.value=s[k];save()}});

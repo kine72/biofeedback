@@ -762,7 +762,7 @@ function startSeries(){ if(!connected().length){ toast("Connectez un capteur (ou
   warnShortMyo(); savePatientSetup(); saveDraft(); renderAside(); }
 function stopSeries(done){ if(!series.running) return;
   if(series.late){ const t=series.late; series.late=null; series.running=false; series.paused=false; series.phase="done"; const a=recorder.activities.find(x=>x.time===t);
-    if(a&&series.endCmv){ const tr=((a.endCmv&&a.endCmv.trials)||[]).concat(series.endCmv.trials), best=Math.max(...tr); a.endCmv={val:best,pct:a.startMvc?best/a.startMvc*100:0,trials:tr,late:true}; a.summary=a.summary||{}; a.summary.cmv_fin_vs_depart=(a.endCmv.pct-100>0?"+":"")+(a.endCmv.pct-100).toFixed(0)+" % (mesurée après coup)"; store.set("session",recorder.activities); toast("CMV de fin ajoutée à la séance"); }
+    if(a&&series.endCmv){ const tr=((a.endCmv&&a.endCmv.trials)||[]).concat(series.endCmv.trials), best=Math.max(...tr); a.endCmv={val:best,pct:a.startMvc?best/a.startMvc*100:0,trials:tr,late:true,at:(a.endCmv&&a.endCmv.at)||null,lateLog:((a.endCmv&&a.endCmv.lateLog)||[]).concat([{at:Date.now(),val:series.endCmv.val}]),lateOnly:!a.endCmv||!!a.endCmv.lateOnly}; a.summary=a.summary||{}; a.summary.cmv_fin_vs_depart=(a.endCmv.pct-100>0?"+":"")+(a.endCmv.pct-100).toFixed(0)+" % (mesurée après coup)"; store.set("session",recorder.activities); toast("CMV de fin ajoutée à la séance"); }
     series.endCmv=null; series.endTrials=[]; renderAside(); setMode("bilan"); return; }
   series.running=false; series.paused=false; series.phase="done"; const hzRun=settings.rate; fastOff();
   const r=series.reps, n=r.length||1; const avg=k=>r.reduce((a,x)=>a+x[k],0)/n;
@@ -774,7 +774,7 @@ function stopSeries(done){ if(!series.running) return;
   if(hzRun>=50) sum.frequence=hzRun+" Hz";
   if(series.interrupted){ sum.interrompue="oui (CMV de fin mesurée après l'arrêt)"; series.interrupted=false; }
   const a=recorder.end(sum);
-  if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; a.startTrials=series.startCmvRes?series.startCmvRes.trials:null; }
+  if(a){ a.reps=r.map(x=>({...x})); a.controls=series.controls.map(x=>({...x})); a.endCmv=series.endCmv; a.startMvc=series.startMvc; a.startTrials=series.startCmvRes?series.startCmvRes.trials:null; a.startAt=series.startCmvRes?series.startCmvRes.at:null; }
   store.set("session",recorder.activities); store.set("draft",null);
   if(done){ audio.success(); spawn(W/2,H/2,"#fde047",90,9); }
   renderAside();
@@ -785,11 +785,12 @@ function stopSeries(done){ if(!series.running) return;
 }
 function saveDraft(){ if(!recorder.cur) return; try{ store.set("draft",{...recorder.cur, samples:recorder.cur.samples.slice(-6000), reps:series.reps, controls:series.controls, patient:$("#patient").value||"", partial:true}); }catch(_){} }
 function maxOf(buf,rest){ let best=0; for(let i=0;i<buf.length;i++){ let sum=0,c=0; for(let j=i;j<buf.length&&buf[j].t-buf[i].t<=500;j++){ sum+=buf[j].mv; c++; } if(c) best=Math.max(best,sum/c); } return Math.max(0,best-(rest||0)); }
-function setPhase(ph,dur){ series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); try{showAdj()}catch(_){} }
+function setPhase(ph,dur){ series.cwDone=false; series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); try{showAdj()}catch(_){} }
 function seriesTick(dt){
   if(!series.running||series.paused) return; const s=connected()[0]; if(!s) return; const i=S.indexOf(s); const p=s.pct;
   series.tPhase+=dt;
   const left=series.phaseDur-series.tPhase;
+  if(!series.cwDone&&left<=30&&left>0&&(((series.phase==="rest"||series.phase==="setrest")&&series.ctrlDue)||series.phase==="endprep")){ series.cwDone=true; if(window.BFSound) BFSound.cue("cmv"); }
   if(left<=3 && Math.ceil(left)!==series.lastBeep && left>0){ series.lastBeep=Math.ceil(left); if(!["hold","ctrl","end","start"].includes(series.phase)) audio.beep(660,0.08); }
   if(series.phase==="hold"){ const c=series.cur; c.n++; c.sum+=p; c.peak=Math.max(c.peak,p); const it=inTarget(p); if(it) c.in++;
     if(settings.goal==="ladder"&&c.st){ const k=ladderStep(), q=c.st[k], tk=series.tPhase-k*settings.seriesHold/4; if(tk>0.8){ q.n++; q.sum+=p; if(it) q.in++; } }
@@ -800,7 +801,7 @@ function seriesTick(dt){
   if(series.phase==="hold"){ const c=series.cur, pr=pRawMyo(s), t=series.tPhase; if(c.on==null&&pr>=10) c.on=t; if(c.on!=null&&c.reach==null&&pr>=c.lo) c.reach=t; }
   if(series.tPhase<series.phaseDur) return;
   const ph=series.phase;
-  if((ph==="rest"||ph==="setrest")&&series.ctrlDue){ series.ctrlDue=false; setPhase("ctrlprep",3); return; }
+  if((ph==="rest"||ph==="setrest")&&series.ctrlDue){ series.ctrlDue=false; setPhase("ctrlgate",1e9); return; }
   if(ph==="prep"||ph==="rest"||ph==="setrest"){
     series.k++; series.rep=series.k; series.set=Math.floor((series.k-1)/settings.seriesReps)+1;
     setPhase("hold",settings.seriesHold); series.cur=newCur(); audio.tone(988,0.3,"triangle",0.2);
@@ -812,6 +813,7 @@ function seriesTick(dt){
     else if(settings.seriesView==="ballon") rep.fb={vue:"ballon",etoiles:game.score||0,apparues:game.spawned||0};
     series.reps.push(rep); saveDraft();
     if(rep.ok){ audio.success(); spawn(W*0.5,H*0.45,"#22c55e",50,7); } else audio.fail();
+    if((series.k%settings.seriesReps===0||series.k>=totalReps())&&window.BFSound) setTimeout(()=>BFSound.cue("serie"),700);
     if(series.k>=totalReps()){ if(settings.endCmv&&s.mvc){ setPhase("endprep",settings.endRest||120); } else stopSeries(true); return; }
     const lastOfSet=series.k%settings.seriesReps===0;
     const due=s.mvc&&(settings.ctrl==="set"?(lastOfSet&&settings.seriesSets>1):(+settings.ctrl>0&&series.k%(+settings.ctrl)===0));
@@ -819,7 +821,7 @@ function seriesTick(dt){
     series.ctrlDue=!!due; setPhase(series.nextRestPh,series.nextRest);
   } else if(ph==="ctrlprep"){ series.buf=[]; audio.beep(990,0.25); setPhase("ctrl",4);
   } else if(ph==="ctrl"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest), ref=series.startMvc||s.mvc, pct=ref?val/ref*100:0, d=pct-100;
-    const c={afterRep:series.k,val,pct,delta:d,decision:"continuer"}; series.controls.push(c); saveDraft();
+    const c={afterRep:series.k,val,pct,delta:d,decision:"continuer",at:Date.now()}; series.controls.push(c); saveDraft();
     const goRest=()=>{ series.paused=false; setPhase("prep",5); };
     if(d<=-settings.ctrlDrop){ series.paused=true;
       choice(`<h2 style="color:var(--bad)">Baisse de ${Math.abs(d).toFixed(0)} %</h2><p>Activation maximale ${(val*1000).toFixed(0)} µV contre ${(ref*1000).toFixed(0)} µV au départ : au-delà du seuil d'alerte (${settings.ctrlDrop} %). Fatigue, ou électrode qui a bougé ?</p>`,
@@ -830,21 +832,21 @@ function seriesTick(dt){
     } else { toast("Contrôle : "+(d>0?"+":"")+d.toFixed(0)+" %"); goRest(); }
   } else if(ph==="endprep"){ series.endTrials=series.endTrials||[]; audio.beep(880,0.15); setPhase("endgate",1e9);
   } else if(ph==="end"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest), ref=series.startMvc||s.mvc; series.endTrials.push(val);
-    const best=Math.max(...series.endTrials); series.endCmv={val:best,pct:ref?best/ref*100:0,trials:series.endTrials.slice()}; setPhase("endres",1e9);
+    const best=Math.max(...series.endTrials); series.endCmv={val:best,pct:ref?best/ref*100:0,trials:series.endTrials.slice(),at:Date.now()}; setPhase("endres",1e9);
   } else if(ph==="start"){ audio.beep(440,0.3); const val=maxOf(series.buf,s.rest); series.startTrials.push(val); setPhase("startres",1e9); }
 }
 function startLaunch(){ const s=connected()[0]; if(s&&!s.rest&&series.restBuf.length){ const v=series.restBuf.slice().sort((a,b)=>a-b); s.rest=v[Math.floor(v.length/2)]; } series.buf=[]; audio.beep(990,0.25); setPhase("start",4); }
 function startAgain(){ setPhase("startgate",1e9); }
-function startValidate(){ const s=connected()[0]; const best=Math.max(...series.startTrials); if(s&&best>0){ s.mvc=best; series.startMvc=best; store.set(calKey(s),{rest:s.rest,mvc:s.mvc,centered:s.centered,date:Date.now()}); } series.startCmvRes={val:best,trials:series.startTrials.slice()}; setPhase("prep",3); }
+function startValidate(){ const s=connected()[0]; const best=Math.max(...series.startTrials); if(s&&best>0){ s.mvc=best; series.startMvc=best; store.set(calKey(s),{rest:s.rest,mvc:s.mvc,centered:s.centered,date:Date.now()}); } series.startCmvRes={val:best,trials:series.startTrials.slice(),at:Date.now()}; setPhase("prep",3); }
 function endLaunch(){ series.buf=[]; audio.beep(990,0.25); setPhase("end",4); }
 function endAgain(){ setPhase("endgate",1e9); }
 function endValidate(){ stopSeries(true); }
-function drawEndGate(){ const s=connected()[0], i=S.indexOf(s), p=disp[i], ref=series.startMvc||s.mvc, st=series.phase.startsWith("start"), nm=st?"CMV de départ":"CMV de fin";
+function drawEndGate(){ const s=connected()[0], i=S.indexOf(s), p=disp[i], ref=series.startMvc||s.mvc, st=series.phase.startsWith("start"), nm=st?"CMV de départ":series.phase==="ctrlgate"?"CMV de contrôle après rép. "+series.k:"CMV de fin";
   if(st&&series.phase==="startres"){ const best=Math.max(...series.startTrials); txt(nm+(series.startTrials.length>1?" · meilleure de "+series.startTrials.length+" essais":""),W/2,H*0.14,Math.round(Math.max(16,H*0.045)),"#8c9bbd","center",700);
     const t=(best*1000).toFixed(0)+" µV"; txt(t,W/2,H*0.4,fitTxt(t,W*0.8,Math.round(Math.min(H*0.26,W*0.2)),800),"#22c55e","center",800);
     const l2="Devient la référence 100 % de la séance"+(s.mvc&&s.mvc!==best?" (précédente : "+(s.mvc*1000).toFixed(0)+" µV)":""); txt(l2,W/2,H*0.6,fitTxt(l2,W*0.9,Math.round(H*0.04),600),"#e8eefc","center",600);
     const l3="Essais : "+series.startTrials.map(v=>(v*1000).toFixed(0)).join(" / ")+" µV"; txt(l3,W/2,H*0.7,fitTxt(l3,W*0.9,Math.round(H*0.035),500),"#8c9bbd","center",500); return; }
-  if(series.phase==="endgate"||series.phase==="startgate"){ const ok=s.mvc?p<5:(s.rest?s.mv<=s.rest*2+0.003:null), col=ok==null?"#e8eefc":ok?"#22c55e":"#f59e0b"; const n=((st?series.startTrials:series.endTrials)||[]).length;
+  if(series.phase==="endgate"||series.phase==="startgate"||series.phase==="ctrlgate"){ const ok=s.mvc?p<5:(s.rest?s.mv<=s.rest*2+0.003:null), col=ok==null?"#e8eefc":ok?"#22c55e":"#f59e0b"; const n=((st?series.startTrials:series.endTrials)||[]).length;
     const lab=nm+(n?" · essai "+(n+1):"")+" · patient relâché"+(st?", position de travail":", même position qu'au départ");
     txt(lab,W/2,H*0.12,fitTxt(lab,W*0.92,Math.round(H*0.045),700),"#8c9bbd","center",700);
     const t=s.mvc?Math.round(p)+" %":(s.mv*1000).toFixed(0)+" µV"; txt(t,W/2,H*0.4,fitTxt(t,W*0.8,Math.round(Math.min(H*0.34,W*0.26)),800),col,"center",800);
@@ -861,7 +863,7 @@ function drawEndGate(){ const s=connected()[0], i=S.indexOf(s), p=disp[i], ref=s
 function phaseLabel(){ const ph=series.phase; return !series.running?(ph==="done"?"Terminé !":"Prêt"):series.paused?"En pause":ph==="prep"?"Préparez-vous":ph==="hold"?(Z().goal==="below"?"RELÂCHEZ":"CONTRACTEZ"):ph==="ctrlprep"?"Contrôle : relâchez":ph==="ctrl"?"CMV : POUSSEZ !":ph==="endprep"?"Pause avant CMV de fin":ph==="startgate"?"CMV de départ : prêt ?":ph==="start"?"CMV de départ : POUSSEZ !":ph==="startres"?"CMV de départ : résultat":ph==="endgate"?"CMV de fin : prêt ?":ph==="endres"?"CMV de fin : résultat":ph==="end"?"CMV de fin : POUSSEZ !":ph==="setrest"?(series.ctrlDue?"REPOS (série) · puis CMV":"REPOS (série)"):(series.ctrlDue?"REPOS · puis CMV de contrôle":"REPOS"); }
 function drawSeries(dt){
   const act=connected(); if(!act.length){ emptyState(); return; }
-  if(series.running&&["endgate","endres","startgate","startres"].includes(series.phase)){ drawEndGate(); return; }
+  if(series.running&&["endgate","endres","startgate","startres","ctrlgate"].includes(series.phase)){ drawEndGate(); return; }
   if(FB_EXTRA.includes(settings.seriesView)){ if(series.running&&series.phase!=="hold"){ drawSeriesBig("big"); return; } drawSeriesFb(dt,settings.seriesView); return; }
   const v=settings.seriesView; if(v==="wall"||v==="garden"){ (v==="wall"?drawWallS:drawGardenS)(dt); seriesHud(); return; }
   if(v==="big"||v==="simple"){ drawSeriesBig(v); return; }
@@ -970,7 +972,7 @@ function drawGardenS(dt,st){ st=st||series; const s=connected()[0], p=disp[S.ind
 
 function adjust(dv){ if(settings.goal==="reach"){ settings.lo=clamp(settings.lo+dv,1,150); settings.hi=clamp(settings.hi+dv,settings.lo+2,160); } else settings.lo=clamp(settings.lo+dv,1,150); saveSettings(); showAdj(); try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
   const r=$("#rlo"); if(r){ r.value=settings.lo; const v=$("#vlo"); if(v) v.textContent=settings.lo; } const r2=$("#rhi"); if(r2){ r2.value=settings.hi; const v2=$("#vhi"); if(v2) v2.textContent=settings.hi; } }
-function showAdj(){ const show=connected().length&&!(mode==="calib"&&game.running&&game.id==="maintien")&&!(series.running&&["endgate","endres","endprep","end","startgate","start","startres"].includes(series.phase))&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
+function showAdj(){ const show=connected().length&&!(mode==="calib"&&game.running&&game.id==="maintien")&&!(series.running&&["endgate","endres","endprep","end","startgate","start","startres","ctrlgate"].includes(series.phase))&&(["gauge","curve","series","calib"].includes(mode)||(mode==="games"&&GAMES[game.id]&&GAMES[game.id].thr)); $("#adj").classList.toggle("show",!!show); $("#adjLbl").textContent=settings.goal==="reach"?"Zone":"Seuil"; $("#adjV").textContent=settings.goal==="reach"?settings.lo+"–"+settings.hi+" %":settings.lo+" %"; }
 $("#adjM").onclick=()=>adjust(-5); $("#adjP").onclick=()=>adjust(5);
 cv.addEventListener("pointerdown",e=>{ if(!connected().length||!lastGeo||!["gauge","curve"].includes(mode)) return; const r=cv.getBoundingClientRect(), y=e.clientY-r.top, g=lastGeo; if(y<g.top-10||y>g.bot+10) return;
   const pc=Math.round(((g.bot-y)/(g.bot-g.top)*g.maxP)/5)*5; if(settings.goal==="reach"){ const w=settings.hi-settings.lo; settings.lo=clamp(pc-Math.round(w/2),1,150); settings.hi=settings.lo+w; } else settings.lo=clamp(pc,1,150); adjust(0); });
@@ -1374,20 +1376,20 @@ let clearArmed=0; function confirmBox(){ if(perf()-clearArmed<3000) return true;
 let focusOn=false, runBarKey="";
 function updateFocus(){ const f=!!(series.running||timed.on||ami.running||game.running||rocket.running);
   if(f!==focusOn){ focusOn=f; if(!f) curveFrozen.on=false; document.body.classList.toggle("focus",f); setTimeout(()=>{ try{ resize(); }catch(_){} },30); }
-  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep","endprep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView+(["endgate","endres","startgate","startres","hold"].includes(series.phase)?series.phase:""):timed.on?"t":game.running?"g":rocket.running?"r":"a"):"";
+  const key=f?(series.running?"s"+(series.paused?1:0)+(["rest","setrest","prep","endprep"].includes(series.phase)?1:0)+(curveFrozen.on?1:0)+settings.seriesView+(["endgate","endres","startgate","startres","hold","ctrlgate"].includes(series.phase)?series.phase:""):timed.on?"t":game.running?"g":rocket.running?"r":"a"):"";
   if(key!==runBarKey){ runBarKey=key; renderRunBar(); } }
 function renderRunBar(){ let b=$("#runBar"); if(!b){ b=document.createElement("div"); b.id="runBar"; $("#stage").appendChild(b); }
   if(!focusOn){ b.style.display="none"; return; } b.style.display="flex"; let h="";
   if(series.running&&settings.seriesView==="curve") h+=`<button id="rbFreeze" style="color:#fde047;border-color:#fde047">${curveFrozen.on?"▶ Reprendre le direct":"❄ Figer la courbe"}</button>`;
   if(series.running&&["hold","rest","setrest","prep"].includes(series.phase)) h+=`<select id="rbView" style="min-height:56px;font-size:16px;max-width:230px">${FB_LIST.map(([k,l])=>`<option value="${k}" ${settings.seriesView===k?"selected":""}>${l}</option>`).join("")}</select>`;
-  if(series.running&&(series.phase==="endgate"||series.phase==="startgate")){ h+=`<button id="rbLaunch" class="primary" style="font-size:20px;padding:14px 22px">▶ Lancer la mesure</button>`; }
+  if(series.running&&(series.phase==="endgate"||series.phase==="startgate"||series.phase==="ctrlgate")){ h+=`<button id="rbLaunch" class="primary" style="font-size:20px;padding:14px 22px">▶ Lancer la mesure</button>`; if(series.phase==="ctrlgate") h+=`<button id="rbSkipCtrl">Passer ce contrôle</button>`; }
   else if(series.running&&(series.phase==="endres"||series.phase==="startres")){ h+=`<button id="rbAgain">↻ Refaire (meilleure gardée)</button><button id="rbOk" class="primary" style="font-size:20px;padding:14px 22px">✓ Valider</button>`; }
   else if(series.running){ h+=`<button id="rbPause">${series.paused?"▶ Reprendre":"❙❙ Pause"}</button>`; if(["rest","setrest","prep","endprep"].includes(series.phase)) h+=`<button id="rbSkip">⏭ Passer le repos</button>`; }
   h+=`<button id="rbStop" class="danger">■ Stop</button>`; b.innerHTML=h; const on=(id,ev,fn)=>{ const el=$("#"+id); if(el) el.addEventListener(ev,fn); };
   on("rbPause","click",()=>{ series.paused=!series.paused; runBarKey=""; });
   on("rbSkip","click",()=>{ series.tPhase=series.phaseDur; });
   const stg=()=>series.phase.startsWith("start");
-  on("rbLaunch","click",()=>stg()?startLaunch():endLaunch()); on("rbAgain","click",()=>stg()?startAgain():endAgain()); on("rbOk","click",()=>stg()?startValidate():endValidate());
+  on("rbLaunch","click",()=>series.phase==="ctrlgate"?(series.buf=[],setPhase("ctrlprep",3)):stg()?startLaunch():endLaunch()); on("rbSkipCtrl","click",()=>{ toast("Contrôle passé"); setPhase(series.nextRestPh||"rest",0.05); }); on("rbAgain","click",()=>stg()?startAgain():endAgain()); on("rbOk","click",()=>stg()?startValidate():endValidate());
   on("rbView","change",e=>{ settings.seriesView=e.target.value; saveSettings(); warnShortMyo(); runBarKey=""; });
   on("rbFreeze","click",toggleFreeze);
   on("rbStop","click",()=>{ if(series.running&&!series.late&&series.k>0&&connected()[0]&&connected()[0].mvc&&!["endprep","endgate","end","endres"].includes(series.phase)){ series.paused=true; choice(`<h2>Séance interrompue</h2><p>Mesurer la CMV de fin maintenant, pour comparer au départ ?</p>`,[["Terminer sans",()=>stopSeries(false)],["📏 Mesurer la CMV de fin",()=>{ series.paused=false; series.interrupted=true; setPhase("endprep",Math.min(30,settings.endRest||120)); },"primary"]]); return; } if(series.running) stopSeries(false); else if(timed.on) stopTimed(true); else if(ami.running) endAmi(false); else if(game.running) endGame(false); else if(rocket.running) stopRocket(false); }); }
@@ -1446,10 +1448,22 @@ function sameDayM(t){ return new Date(t).toDateString()===new Date().toDateStrin
 function lateCmvM(t){ const a=recorder.activities.find(x=>x.time===t), s=connected()[0]; if(!a) return; if(!s){ toast("Connectez le muscleBAN d'abord"); return; } if(series.running){ toast("Une séance est en cours"); return; }
   Object.assign(series,{late:t,running:true,paused:false,k:0,reps:[],controls:[],endTrials:[],endCmv:null,buf:[],startMvc:a.startMvc}); setMode("series"); setPhase("endgate",1e9); renderAside(); }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest(".lateCmv"); if(b) lateCmvM(+b.dataset.t); });
+function cmvTodayMyo(){ const pat=($("#patient").value||"").trim().toLowerCase(), td=new Date().toDateString(), rows=[], f=v=>String(Math.round(v*1000));
+  recorder.activities.filter(a=>a.kind==="series"&&a.startMvc&&new Date(a.time).toDateString()===td&&(a.patient||"").trim().toLowerCase()===pat).forEach(a=>{ const b=a.startMvc, pc=v=>(v/b-1)*100;
+    rows.push({at:a.startAt||a.time,approx:!a.startAt,prise:a.startTrials?"Départ"+(a.startTrials.length>1?" ("+a.startTrials.length+" essais)":""):"Calibration (référence)",val:f(b),pct:null});
+    (a.controls||[]).forEach(c=>rows.push({at:c.at||a.time,approx:!c.at,prise:"Contrôle après rép. "+c.afterRep,val:f(c.val),pct:pc(c.val)}));
+    const e=a.endCmv; if(e&&!e.lateOnly){ const n=(e.lateLog||[]).length, tr=(e.trials||[]).slice(0,(e.trials||[]).length-n), v=tr.length?Math.max(...tr):e.val; rows.push({at:e.at||a.time,approx:!e.at,prise:"Fin"+(a.summary&&a.summary.interrompue?" (après arrêt)":""),val:f(v),pct:pc(v)}); }
+    ((e&&e.lateLog)||[]).forEach(l=>rows.push({at:l.at,prise:"Fin remesurée après coup",val:f(l.val),pct:pc(l.val)})); });
+  return window.BFUI?BFUI.cmvDayHTML(rows,"µV"):""; }
+async function eraseHistoryM(){ const pat=($("#patient").value||"").trim(), k=pat.toLowerCase(), nP=recorder.activities.filter(a=>(a.patient||"").trim().toLowerCase()===k).length;
+  const r=await BFUI.erase({patient:pat?esc(pat):"",nPatient:nP,nAll:recorder.activities.length,canExport:true}); if(!r) return;
+  if(r.exp){ try{ exportCsv(); }catch(_){} }
+  recorder.activities=r.scope==="patient"?recorder.activities.filter(a=>(a.patient||"").trim().toLowerCase()!==k):[]; store.set("session",recorder.activities); toast("Historique effacé"); renderBilan(); }
+document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("#btnEraseHist")) eraseHistoryM(); });
 function renderBilan(){
   const el=$("#bilan"); const acts=recorder.activities.slice().reverse();
   const pat=$("#patient").value||"—";
-  let h=(window.BRAND?BRAND.htmlHeader():"")+`<h2>Bilan de séance</h2><p class="muted">Patient / séance : <b style="color:var(--text)">${esc(pat)}</b> · ${new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>`;
+  let h=(window.BRAND?BRAND.htmlHeader():"")+`<h2>Bilan de séance</h2><p class="muted">Patient / séance : <b style="color:var(--text)">${esc(pat)}</b> · ${new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>`+cmvTodayMyo();
   if(!acts.length) h+=`<div class="act"><p class="muted">Rien d'enregistré pour l'instant. Les calibrations, séries, parties de Fusée et enregistrements libres apparaissent ici.</p></div>`;
   acts.forEach((a,k)=>{
     const d=new Date(a.time).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
@@ -1468,6 +1482,7 @@ function renderBilan(){
       h+=`<p class="small"><b>Activation maximale au fil de la séance</b> (% de la CMV de départ${a.startMvc?", "+(a.startMvc*1000).toFixed(0)+" µV":""}) :</p><table><tr>${pts.map(q=>`<th>${q[0]}</th>`).join("")}</tr><tr>${pts.map(q=>`<td style="color:${q[1]>=100?"var(--ok)":q[1]>=85?"var(--warn)":"var(--bad)"}">${q[1].toFixed(0)} %</td>`).join("")}</tr></table>${(a.controls||[]).some(c=>c.decision!=="continuer")?`<p class="small muted">Décisions : ${(a.controls||[]).filter(c=>c.decision!=="continuer").map(c=>"rép. "+c.afterRep+" → "+c.decision).join(", ")}</p>`:""}<p class="small muted">Une hausse évoque une levée d'inhibition, une baisse la fatigue (ou une électrode qui a bougé). Les deux peuvent se compenser.</p>`; }
     h+=`</div>`;
   });
+  if(recorder.activities.length) h+=`<div class="noprint" style="text-align:right;margin:14px 0"><button class="danger" id="btnEraseHist">🗑 Effacer l'historique</button></div>`;
   el.innerHTML=h;
   el.querySelectorAll("canvas[data-k]").forEach(c=>drawMini(c, recorder.activities[+c.dataset.k]));
 }
@@ -1547,10 +1562,12 @@ function openSettings(){
     <div class="row"><button class="ghost" id="btnPin">Définir / changer le code</button>${settings.pinHash?'<button class="danger" id="btnPinDel">Supprimer le code</button>':""}</div>
     <p class="small muted">Le code bloque un accès rapide, mais les données ne sont pas chiffrées : saisissez les patients par leurs initiales.</p></div>
   <div class="card" id="bfFolderCard"></div>
+  <div class="card" id="bfSoundCard"></div>
   <div class="card"><b>Données</b><p class="small muted">${store.get("lastBackup",0)?"Dernière sauvegarde : "+new Date(store.get("lastBackup",0)).toLocaleString("fr-FR"):"Aucune sauvegarde pour l'instant."}</p>
     <div class="row"><button class="ghost" id="btnBk">💾 Sauvegarder</button><button class="ghost" id="btnRs">Restaurer</button></div></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="btnCopyLog">Copier le journal</button><button class="primary" id="btnCloseSet">Fermer</button></div>`;
   if(window.BF) BF.renderCard($("#bfFolderCard"));
+  if(window.BFSound&&$("#bfSoundCard")){ $("#bfSoundCard").innerHTML=BFSound.settingsHTML(); BFSound.bind($("#bfSoundCard"),()=>{ if($("#bfSoundCard")){ $("#bfSoundCard").innerHTML=BFSound.settingsHTML(); BFSound.bind($("#bfSoundCard")); } }); }
   $("#nIdle").onchange=e=>{ settings.idleMin=clamp(+e.target.value||5,1,60); saveSettings(); };
   $("#nLock").onchange=e=>{ settings.lockMin=clamp(+e.target.value||5,1,120); saveSettings(); };
   $("#btnPin").onclick=()=>{ $("#setOv").classList.remove("show"); pinMode="set1"; pinBuf=""; $("#pinTitle").textContent="Nouveau code (4 à 8 chiffres)"; $("#pinMsg").textContent=""; renderPin(); $("#lockScr").classList.add("show"); };
