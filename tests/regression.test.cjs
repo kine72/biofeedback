@@ -116,3 +116,12 @@ test("04/12 midi : sons partagés, CMV de contrôle sur « Lancer », CMV du jou
   assert.match(iso, /function cmvTodayIso\(\)/); assert.match(iso, /async function eraseHistory\(\)/); assert.match(iso, /Passer ce contrôle/);
   assert.match(myo, /function cmvTodayMyo\(\)/); assert.match(myo, /"ctrlgate"/); assert.match(myo, /async function eraseHistoryM\(\)/);
 });
+
+test("08/12 : Isofeed évaluation (délai, durée, kiné, modifier, comparer)", () => {
+  const iso = read("isofeed/app.js"), html = read("isofeed/index.html"), brand = read("shared/brand.js");
+  assert.match(html, /id="eDelay"/); assert.match(html, /id="eDur"/); assert.match(html, /Cédric Peltier/);
+  assert.match(iso, /function evStartNow\(\)/); assert.match(iso, /function evEditSave\(id\)/); assert.match(iso, /function evCmpRows\(e,o\)/);
+  // l'init des réglages ne doit pas lire DB au chargement du script
+  assert.doesNotMatch(iso, /^\$\("#eDelay"\)\.value=/m);
+  assert.match(brand, /pdfHeader\(d,o\)/);
+});

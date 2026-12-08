@@ -820,7 +820,7 @@ async function gameExt(id,ref,lvl,dur){const thr=clamp(+$("#gThr").value||70,10,
   const r=G.result();RUN.extMetrics=r.metrics;confetti();showMsg("",0);
   await waitChoice(`<b>${BFGames.INFO[id].e} ${BFGames.INFO[id].n}</b><br>${r.label}<div class="row" style="margin-top:10px"><button class="ok" onclick="RUN.choice('ok')">OK</button></div>`);
   RUN.ext=null;return{score:r.score,label:r.label,metrics:r.metrics}}
-function renderEvalRecord(){try{renderGames();$("#eRecRef").innerHTML=$("#gRef").innerHTML;$("#eRecRef").selectedIndex=$("#gRef").selectedIndex;$("#eHoldRef").innerHTML=$("#gRef").innerHTML;$("#eHoldRef").selectedIndex=$("#gRef").selectedIndex;const h=holdBest($("#eHoldRef").value);$("#eHoldBest").textContent=h?"Record : "+h.toFixed(1)+" s":"Pas encore de record pour cette référence."}catch(e){}}
+function renderEvalRecord(){evCfgInit();try{renderGames();$("#eRecRef").innerHTML=$("#gRef").innerHTML;$("#eRecRef").selectedIndex=$("#gRef").selectedIndex;$("#eHoldRef").innerHTML=$("#gRef").innerHTML;$("#eHoldRef").selectedIndex=$("#gRef").selectedIndex;const h=holdBest($("#eHoldRef").value);$("#eHoldBest").textContent=h?"Record : "+h.toFixed(1)+" s":"Pas encore de record pour cette référence."}catch(e){}}
 function holdBest(key){return Math.max(0,...DB.games.filter(g=>g.pid===DB.current&&g.game==="hold"&&g.metrics&&g.metrics.refKey===key).map(g=>g.metrics.temps_s||0))}
 $("#eHoldRef").onchange=()=>{const h=holdBest($("#eHoldRef").value);$("#eHoldBest").textContent=h?"Record : "+h.toFixed(1)+" s":"Pas encore de record pour cette référence."};
 $("#eHoldGo").onclick=()=>{renderGames();$("#gRef").value=$("#eHoldRef").value;startGame("hold")};
@@ -919,13 +919,22 @@ function shapeIdx(s){if(s.length<10)return{};const t0=s[0][0],t=s.map(x=>x[0]-t0
   const hold=i90>=0?t[iend]-t[i90]:0;let cv=null,drop=null;
   if(hold>=1){const w=[];for(let i=i90;i<=iend;i++)w.push(sm[i]);cv=sd(w)/mean(w)*100;const last=[];for(let i=iend;i>=i90&&t[iend]-t[i]<0.5;i--)last.push(sm[i]);drop=(pk-mean(last))/pk*100}
   return{rise:i20>=0&&i80>i20?t[i80]-t[i20]:null,breaks,hold,cv,drop}}
+/* 08/12 : délai avant la mesure (3 s par défaut, 0 = immédiat) et durée (5 s par défaut, 0 = arrêt manuel), réglables et mémorisés */
+const evDelay=()=>{const v=S().evDelay;return v==null?3:+v},evDur=()=>{const v=S().evDur;return v==null?5:+v};
+function evGoTxt(t,cls){$("#eGo").textContent=t;$("#eGo").className=cls;$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px"}
 function evStart(){if(DEV.mode==="off"){toast("Connectez le Progressor (ou mode démo)");return}
+  const dl=evDelay();if(dl<=0){evStartNow();return}
+  EV.cd={left:dl};$("#eTare").disabled=true;$$("#eSide button").forEach(b=>b.disabled=true);
+  const tick=()=>{if(!EV.cd)return;if(EV.cd.left<=0){EV.cd=null;evStartNow();return}evGoTxt("Préparez-vous… "+EV.cd.left+"   (toucher = annuler)","");beep(880,0.1);EV.cd.left--;EV.cd.t=setTimeout(tick,1000)};tick()}
+function evCancelCd(){if(!EV.cd)return;clearTimeout(EV.cd.t);EV.cd=null;evResetUi();toast("Prise annulée")}
+function evStartNow(){if(DEV.mode==="off"){toast("Connectez le Progressor (ou mode démo)");return}
   const pre=SIG.buf.slice(-12).map(x=>[x[0],x[1]-SIG.offset]);EV.tStart=pre.length?pre.at(-1)[0]:0;
   EV.rec=recStart();EV.rec.push(...pre);EV.tStart=now();EV.tDev=pre.length?pre.at(-1)[0]:null;EV.livePk=0;beep(1046,0.15);
   // aligne les temps capteur sur 0 au démarrage
-  EV.rec.offsetDev=EV.tDev;$("#eGo").textContent="■ Arrêter la prise";$("#eGo").className="bad";$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px";$("#eTare").disabled=true;$$("#eSide button").forEach(b=>b.disabled=true);wakeLock(true)}
+  EV.rec.offsetDev=EV.tDev;evGoTxt("■ Arrêter la prise","bad");$("#eTare").disabled=true;$$("#eSide button").forEach(b=>b.disabled=true);wakeLock(true);if(evDelay()>0)say("Poussez");
+  const du=evDur();if(du>0){const t0=Date.now();EV.durT=setInterval(()=>{if(!EV.rec){clearInterval(EV.durT);return}const left=du-(Date.now()-t0)/1000;if(left<=0){clearInterval(EV.durT);evStop();return}evGoTxt("■ Arrêter la prise ("+left.toFixed(1).replace(".",",")+" s)","bad")},100)}}
 function evResetUi(){wakeLock(false);$("#eGo").textContent="▶ Démarrer la prise";$("#eGo").className="pri";$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px";$("#eTare").disabled=false;$$("#eSide button").forEach(b=>b.disabled=false)}
-function evStop(){if(!EV.rec)return;const r=recStop(EV.rec);EV.rec=null;beep(523,0.2);wakeLock(false);
+function evStop(){clearInterval(EV.durT);if(!EV.rec)return;const r=recStop(EV.rec);EV.rec=null;beep(523,0.2);wakeLock(false);
   $("#eGo").textContent="▶ Démarrer la prise";$("#eGo").className="pri";$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px";$("#eTare").disabled=false;$$("#eSide button").forEach(b=>b.disabled=false);
   if(r.length<10){toast("Prise trop courte");return}
   const a=analyzePull(r);if(a.peak<1){toast("Pas de force détectée : prise ignorée");return}
@@ -994,7 +1003,11 @@ function renderEvalEvo(){const ev=DB.evals.filter(e=>e.pid===DB.current);const g
     const df={n:"Déficit / écart (%)",c:"#ff5a5f",dots:true,pts:arr.map((o,i)=>[i,evalSummary(o.it,o.e.weight).def]).filter(q=>q[1]!=null)};
     h+=`<h3>Évolution : ${esc(k)}</h3><div class="small muted">${arr.map((o,i)=>`${i+1} = ${fmtDate(o.e.date)}`).join(" · ")}</div>${ser.length?svgLines(ser,{xl:"évaluations",yl:rel?"N/kg":uF()}):""}${df.pts.length>1?svgLines([df],{xl:"évaluations",yl:"%",yMax:Math.max(30,...df.pts.map(q=>q[1]+5))}):""}`});
   $("#eEvo").innerHTML=h}
-$("#eGo").onclick=()=>EV.rec?evStop():evStart();
+$("#eGo").onclick=()=>EV.cd?evCancelCd():EV.rec?evStop():evStart();
+function evCfgInit(){try{$("#eDelay").value=evDelay();$("#eDur").value=evDur();$("#eKine").value=S().kine||"Vincent Brillet"}catch(e){}}
+$("#eDelay").onchange=x=>{S().evDelay=Math.max(0,Math.round(+x.target.value||0));x.target.value=S().evDelay;save()};
+$("#eDur").onchange=x=>{S().evDur=Math.max(0,+x.target.value||0);x.target.value=S().evDur;save()};
+$("#eKine").onchange=x=>{S().kine=x.target.value;save()};
 $("#eTare").onclick=()=>tare();
 $$("#eSide button").forEach(b=>b.onclick=()=>{if(EV.rec)return;EV.side=b.dataset.s;EV.livePk=0;renderEvalLists();saveDraft()});
 $$("#eAff button").forEach(b=>b.onclick=()=>{EV.aff=b.dataset.a;renderEvalLists();saveDraft()});
@@ -1003,7 +1016,7 @@ $("#eZone").addEventListener("change",()=>renderEvItems());
 $("#eNew").onclick=()=>{if(hasTrials(EV.trials)&&!confirm("Vider les prises de ce mouvement ?"))return;evResetCurrent();saveDraft();renderEvalLists()};
 $("#eAdd").onclick=()=>evAdd(false);
 $("#eSave").onclick=()=>{if(EV.rec){toast("Arrêtez d'abord la prise");return}if(hasTrials(EV.trials))evAdd(true);const items=EV.items||[];if(!items.length){toast("Aucune mesure à enregistrer");return}
-  const pt=patient();const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||""};
+  const pt=patient();const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||"",kine:S().kine||"Vincent Brillet"};
   // champs à plat du premier mouvement : compatibilité avec les anciennes versions qui relisent la sauvegarde
   Object.assign(e,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});
   DB.evals.push(e);save();EV.items=[];evResetCurrent();saveDraft();showEvalReport(e.id)};
@@ -1030,15 +1043,44 @@ function showEvalReport(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;con
     ${it.lever?`<p class="small muted">Bras de levier : ${it.lever} cm</p>`:""}${evalChartSVG(it)}
     <p class="small"><b>Forme de la meilleure prise.</b> G : ${shapeComment(s.G)||"—"}. D : ${shapeComment(s.D)||"—"}.</p>${it.notes?`<p class="small">📝 ${esc(it.notes)}</p>`:""}
     ${["G","D"].map(sd=>it.trials[sd].length?`<h4>Prises ${sd==="G"?"gauche":"droite"}</h4><table class="small"><tr><th>#</th><th>Pic</th><th>RFD 0-200</th><th>Montée 20-80</th><th>Cassures</th><th>CV plateau</th><th>Chute fin</th></tr>${it.trials[sd].map((t,i)=>`<tr style="${t.excluded?"opacity:.45":""}"><td>${i+1}${t.excluded?" (exclue)":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td><td>${t.shape?.rise!=null?t.shape.rise.toFixed(2)+" s":"—"}</td><td>${t.shape?.breaks??"—"}</td><td>${t.shape?.cv!=null?t.shape.cv.toFixed(1)+" %":"—"}</td><td>${t.shape?.drop!=null?t.shape.drop.toFixed(0)+" %":"—"}</td></tr>`).join("")}</table>`:"").join("")}</details>`}).join("");
-  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}</div></div>
-   <div class="noprint" style="text-align:right;flex:3"><button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
+  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}${e.kine?` · testé par ${esc(e.kine)}`:""}</div></div>
+   <div class="noprint" style="text-align:right;flex:3"><button class="sm" onclick="evEditOpen('${e.id}')">✏ Modifier</button> <button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
    <label class="noprint" style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px;margin-top:10px"><input type="checkbox" id="evPdfDet" style="width:18px;height:18px"> Inclure le détail par mouvement (courbes, RFD, forme de la montée) dans le PDF</label></div>
    ${e.cons?`<div class="card small">🗣 Consigne : ${esc(e.cons)}</div>`:""}
+   <div id="evEdit"></div>
    <div class="card"><h3>Résultats</h3>${sum}</div>
+   ${evCmpCard(e)}
    <h3 style="margin:14px 4px 4px">Détail par mouvement</h3>${det}
    <div class="card"><h3>Notes</h3><textarea id="evNotes" rows="3">${esc(e.notes||"")}</textarea></div>
    <div class="noprint" style="text-align:center"><button onclick="go('vEval')">← Évaluation</button></div>`;
-  $("#vReport").innerHTML=h;$("#evNotes").onchange=x=>{e.notes=x.target.value;save()};$("#evPdfDet").onchange=x=>{evPdfDetail=x.target.checked};go("vReport")}
+  $("#vReport").innerHTML=h;$("#evNotes").onchange=x=>{e.notes=x.target.value;save()};if($("#evCmpSel"))$("#evCmpSel").onchange=x=>{e.cmpId=x.target.value||"none";save();showEvalReport(e.id)};$("#evPdfDet").onchange=x=>{evPdfDetail=x.target.checked};go("vReport")}
+/* 08/12 : modifier le rapport avant le PDF (patient, kiné, mouvement, position, côté atteint, notes) ; les mesures ne se modifient pas */
+function evEditOpen(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;const pt=DB.patients.find(p=>p.id===e.pid)||{name:""};const items=evItems(e);
+  const zSel=(z,k)=>`<select data-k="${k}" class="evZ">${EVMVT.map(([g,a])=>`<optgroup label="${esc(g)}">${a.map(m=>`<option${m===z?" selected":""}>${esc(m)}</option>`).join("")}</optgroup>`).join("")}${EVMVT_ALL.includes(z)?"":`<option selected>${esc(z)}</option>`}</select>`;
+  $("#evEdit").innerHTML=`<div class="card" style="border:2px solid var(--blue)"><h3>Modifier le rapport</h3>
+   <div class="row"><div style="flex:2"><label>Patient (corrige le nom dans toute sa fiche)</label><input id="evEdName" value="${esc(pt.name)}"></div><div><label>Kiné</label><select id="evEdKine">${["Vincent Brillet","Cédric Peltier"].map(k=>`<option${k===(e.kine||"Vincent Brillet")?" selected":""}>${k}</option>`).join("")}</select></div></div>
+   ${items.map((it,k)=>`<div class="row" style="margin-top:8px;align-items:flex-end"><div style="flex:2"><label>Mouvement ${k+1}</label>${zSel(it.zone,k)}</div><div style="flex:2"><label>Position</label><input class="evP" data-k="${k}" value="${esc(it.mvt||"")}" list="evalPos"></div><div><label>Côté atteint</label><select class="evA" data-k="${k}">${[["G","G"],["D","D"],["-","Aucun"]].map(([v,l])=>`<option value="${v}"${(it.aff||"-")===v?" selected":""}>${l}</option>`).join("")}</select></div></div><input class="evN" data-k="${k}" value="${esc(it.notes||"")}" placeholder="Notes de ce mouvement" style="margin-top:6px">`).join("")}
+   <p class="small muted">Les mesures ne se modifient pas.</p><div class="row"><button onclick="showEvalReport('${e.id}')">Annuler</button><button class="pri" onclick="evEditSave('${e.id}')">Enregistrer</button></div></div>`;
+  $("#evEdit").scrollIntoView({behavior:"smooth"})}
+function evEditSave(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;const pt=DB.patients.find(p=>p.id===e.pid);const nm=$("#evEdName").value.trim();if(pt&&nm)pt.name=nm;e.kine=$("#evEdKine").value;
+  if(!e.items){e.items=evItems(e)}
+  $$("#evEdit .evZ").forEach(x=>e.items[+x.dataset.k].zone=x.value);$$("#evEdit .evP").forEach(x=>e.items[+x.dataset.k].mvt=x.value.trim());$$("#evEdit .evA").forEach(x=>e.items[+x.dataset.k].aff=x.value);$$("#evEdit .evN").forEach(x=>e.items[+x.dataset.k].notes=x.value.trim());
+  Object.assign(e,{zone:e.items[0].zone,mvt:e.items[0].mvt,aff:e.items[0].aff});save();try{renderPatients()}catch(_){}toast("Rapport modifié");showEvalReport(id)}
+const fmtD=ts=>new Date(ts).toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit",year:"numeric"});
+/* 08/12 : comparaison avec une évaluation précédente du même patient (mouvements de même nom) */
+function evCmpList(e){return DB.evals.filter(o=>o.pid===e.pid&&o.id!==e.id&&evItems(o).some(a=>evItems(e).some(b=>b.zone===a.zone))).sort((a,b)=>b.date-a.date)}
+function evCmpOther(e){const L=evCmpList(e);if(e.cmpId==="none")return null;return L.find(o=>o.id===e.cmpId)||L.find(o=>o.date<e.date)||null}
+function evCmpRows(e,o){const rows=[];evItems(e).forEach(b=>{const a=evItems(o).find(x=>x.zone===b.zone);if(!a)return;const sb=evalSummary(b,e.weight),sa=evalSummary(a,o.weight);
+    const sides=(b.aff==="G"||b.aff==="D")?[b.aff]:["G","D"];
+    sides.forEach(sd=>{const va=sa[sd]?.bestPk,vb=sb[sd]?.bestPk;rows.push({lbl:b.zone+" "+sd+((b.aff===sd)?" (atteint)":""),a:va!=null?fmtF(va)+" "+uF():"—",b:vb!=null?fmtF(vb)+" "+uF():"—",ev:va&&vb?(vb/va-1)*100:null,pos:a.mvt!==b.mvt?`position : ${a.mvt||"—"} > ${b.mvt||"—"}`:""})});
+    if(sa.def!=null||sb.def!=null)rows.push({lbl:(sb.ecart?"Écart":"Déficit"),sub:true,a:sa.def!=null?Math.abs(sa.def).toFixed(0)+" %":"—",b:sb.def!=null?Math.abs(sb.def).toFixed(0)+" %":"—",evPts:sa.def!=null&&sb.def!=null?Math.abs(sb.def)-Math.abs(sa.def):null})});return rows}
+function evCmpCard(e){const L=evCmpList(e);if(!L.length)return"";const o=evCmpOther(e);
+  const sel=`<select id="evCmpSel" class="noprint"><option value="none"${!o?" selected":""}>Ne pas comparer</option>${L.map(x=>`<option value="${x.id}"${o&&o.id===x.id?" selected":""}>Évaluation du ${fmtD(x.date)} (${evItems(x).filter(a=>evItems(e).some(b=>b.zone===a.zone)).length} mouvement(s) en commun)</option>`).join("")}</select>`;
+  if(!o)return `<div class="card"><div class="row" style="align-items:center"><b style="flex:1">Comparer avec</b><div style="flex:3">${sel}</div></div></div>`;
+  const rows=evCmpRows(e,o),c=v=>v==null?"var(--mu)":v>0?"var(--ok)":v<0?"var(--bad)":"var(--mu)";
+  return `<div class="card"><div class="row" style="align-items:center"><b style="flex:1">Comparer avec</b><div style="flex:3">${sel}</div></div>
+   <table style="margin-top:8px"><tr><th>Mouvement</th><th>${fmtD(o.date)}</th><th>${fmtD(e.date)}</th><th>Évolution</th></tr>${rows.map(r=>`<tr${r.sub?' class="small"':''}><td>${r.sub?"&nbsp;&nbsp;":"<b>"}${esc(r.lbl)}${r.sub?"":"</b>"}${r.pos?`<div class="small muted">${esc(r.pos)}</div>`:""}</td><td>${r.a}</td><td>${r.b}</td><td style="font-weight:700;color:${r.sub?c(r.evPts==null?null:-r.evPts):c(r.ev)}">${r.sub?(r.evPts==null?"—":(r.evPts>0?"+":"")+r.evPts.toFixed(0)+" pts"):(r.ev==null?"—":(r.ev>0?"+":"")+r.ev.toFixed(0)+" %")}</td></tr>`).join("")}</table>
+   <p class="small muted">Meilleure prise par côté. Seuls les mouvements de même nom sont comparés ; vérifiez que la position est la même.</p></div>`}
 function delEval(id){if(!confirm("Supprimer cette évaluation ?"))return;DB.evals=DB.evals.filter(e=>e.id!==id);save();go("vEval")}
 function loadJsPDF(){if(window.jspdf)return Promise.resolve();return new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="jspdf.umd.min.js";sc.onload=res;sc.onerror=()=>rej(new Error("jsPDF introuvable"));document.head.appendChild(sc)})}
 function evalChartCanvas(it,w,h){const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);const sc=uF()==="N"?G:1;
@@ -1051,9 +1093,9 @@ async function buildEvalPdf(e,detail){await loadJsPDF();const {jsPDF}=window.jsp
   const clean=t=>String(t).replace(/[–—]/g,"-").replace(/−/g,"-").replace(/[^\x20-\xFF]/g,"");
   const foot=()=>{d.setFontSize(8);d.setTextColor(140);d.text(clean((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Isofeed · Tindeq Progressor"),15,290);d.setTextColor(0);d.setFontSize(10.5)};
   const need=async n=>{if(y+n>280){foot();d.addPage();y=16}};
-  let y=window.BRAND?await BRAND.pdfHeader(d):16;
+  let y=window.BRAND?await BRAND.pdfHeader(d,e.kine&&e.kine!=="Vincent Brillet"?{praticien:e.kine+", masseur-kinésithérapeute"}:{}):16;
   d.setFont("helvetica","bold");d.setFontSize(16);d.text(clean("Évaluation de force isométrique"),15,y);y+=7;
-  d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}${bw?` · Poids : ${bw} kg`:""}`),15,y);y+=5.5;
+  d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}${bw?` · Poids : ${bw} kg`:""}${e.kine?` · Testé par : ${e.kine}`:""}`),15,y);y+=5.5;
   if(e.cons){d.text(clean("Consigne : "+e.cons),15,y,{maxWidth:180});y+=5.5}
   y+=3;
   // tableau récapitulatif
@@ -1065,6 +1107,10 @@ async function buildEvalPdf(e,detail){await loadJsPDF();const {jsPDF}=window.jsp
     d.text(z,cx[0],y);d.text(p,cx[1],y);vals.forEach((v,i)=>{const last=i===vals.length-1;if(last&&s.def!=null&&s.def>=10){d.setTextColor(200,40,40);d.setFont("helvetica","bold")}d.text(clean(v),cx[i+2],y,{align:"right"});d.setTextColor(0);d.setFont("helvetica","normal")});
     y+=4.6*nl;d.setDrawColor(225);d.line(15,y-2.6,195,y-2.6);y+=1.6;if(y>270){foot();d.addPage();y=16}});
   d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Meilleure prise par côté. Déficit = (côté sain - côté atteint) / côté sain ; sans côté atteint : écart côté faible / côté fort."),15,y+2);d.setTextColor(0);d.setFontSize(10.5);y+=9;
+  {const o=evCmpOther(e);if(o){const rows=evCmpRows(e,o);await need(16+rows.length*5.5);d.setFont("helvetica","bold");d.setFontSize(12);d.text(clean("Comparaison avec l'évaluation du "+fmtD(o.date)),15,y);y+=6;d.setFontSize(9.5);
+    const cx2=[17,120,150,193];d.setFillColor(240,240,240);d.rect(15,y-4.2,180,6.4,"F");["Mouvement",fmtD(o.date),fmtD(e.date),"Évolution"].forEach((t,i)=>d.text(clean(t),cx2[i],y,i?{align:"right"}:{}));y+=6.2;d.setFont("helvetica","normal");
+    rows.forEach(r=>{const ev=r.sub?(r.evPts==null?"-":(r.evPts>0?"+":"")+r.evPts.toFixed(0)+" pts"):(r.ev==null?"-":(r.ev>0?"+":"")+r.ev.toFixed(0)+" %");d.text(clean((r.sub?"   ":"")+r.lbl+(r.pos?" ("+r.pos+")":"")),cx2[0],y,{maxWidth:95});d.text(clean(r.a),cx2[1],y,{align:"right"});d.text(clean(r.b),cx2[2],y,{align:"right"});d.text(clean(ev),cx2[3],y,{align:"right"});d.setDrawColor(225);d.line(15,y+1.8,195,y+1.8);y+=5.4;if(y>275){foot();d.addPage();y=16}});
+    d.setFontSize(8.5);d.setTextColor(110);d.text(clean("Mouvements de même nom uniquement ; meilleure prise par côté."),15,y+1);d.setTextColor(0);d.setFontSize(10.5);y+=8}}
   if(detail){for(const it of items){const s=evalSummary(it,bw);const rows=itRows(it,bw);await need(14+rows.length*5.6+80);
       d.setFont("helvetica","bold");d.setFontSize(12);d.text(clean(itLabel(it)+(it.lever?` · bras de levier ${it.lever} cm`:"")),15,y);y+=6;d.setFontSize(10);
       d.setFillColor(240,240,240);d.rect(15,y-4.2,180,6.4,"F");d.text("Gauche",125,y,{align:"right"});d.text("Droite",165,y,{align:"right"});y+=6.2;d.setFont("helvetica","normal");
