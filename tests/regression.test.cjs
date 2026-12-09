@@ -153,3 +153,8 @@ test("09/12 : consignes rigolotes communes (BFSound.line), modifiables, sérieus
   assert.match(read("isofeed/app.js"), /funL\("go","Tirez"\)/); assert.match(read("myofeed/app.js"), /funL\("go","Poussez !"\)/);
   assert.match(read("chronos/index.html"), /funL\("fin","Terminé, bravo"\)/);
 });
+
+test("09/12 : Chronos, suppression des préréglages perso par liste (plus de nom à retaper)", () => {
+  const c = read("chronos/index.html");
+  assert.match(c, /function delPicker\(/); assert.doesNotMatch(c, /Nom du préréglage à supprimer/); assert.doesNotMatch(c, /Nom de l'exercice à supprimer/);
+});
