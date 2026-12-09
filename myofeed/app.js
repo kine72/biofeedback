@@ -75,7 +75,11 @@ class SerialDevice{
     const opts={filters:[{bluetoothServiceClassId:SPP_UUID}], allowedBluetoothServiceClassIds:[SPP_UUID]};
     if(port) this.port=port;
     else { try{ this.port=await navigator.serial.requestPort(opts); }
-    catch(e){ if(e.name==="NotFoundError"||e.name==="SecurityError") throw e; this.port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP_UUID]}); } }
+    catch(e){ if(e.name==="SecurityError") throw e;
+      /* 09/12 : liste vide sur certaines tablettes (service SPP non annoncé après l'appairage) → recherche élargie, sans filtre */
+      if(e.name==="NotFoundError"&&!confirm("Aucun capteur trouvé avec le filtre habituel.\nLancer une recherche élargie (tous les appareils Bluetooth appairés) ?\nChoisissez ensuite « MuscleBAN » dans la liste.")) throw e;
+      this.log&&this.log("Recherche élargie (sans filtre SPP)");
+      this.port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP_UUID]}); } }
     this.onStatus("wait","ouverture…");
     await this.port.open({baudRate:115200, bufferSize:4096});
     this.writer=this.port.writable.getWriter();
