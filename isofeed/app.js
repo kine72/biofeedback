@@ -60,6 +60,8 @@ function download(name,txt,type="text/plain"){const a=document.createElement("a"
 /* ============ Son et voix ============ */
 let AC=null;
 function beep(f=880,d=0.12,v=0.25){if(!S().beep)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.type="sine";g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+/* 09/12 : consigne rigolote si cochée dans 🔔 Sons (BFSound.line), sinon la consigne sérieuse */
+function funL(k,t){return window.BFSound&&BFSound.line?BFSound.line(k,t):t}
 function say(t){if(!S().voice||!window.speechSynthesis)return;if(window.BFSound)return BFSound.say(t);try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
 function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
 
@@ -250,7 +252,7 @@ function demoGoal(){ // patient virtuel
 const RUN={active:false,phase:"",t0:0,dur:0,paused:false,pauseT:0,resolve:null,aborted:false,view:"curve",trace:[],
   elapsed(){return (this.paused?this.pauseT:now())-this.t0},remaining(){return Math.max(0,this.dur-this.elapsed())}};
 class Abort extends Error{}
-function phase(name,dur,opts={}){clearTimeout(RUN.cwT);if(opts.cmvWarn&&window.BFSound)RUN.cwT=setTimeout(()=>{if(RUN.phase===name&&!RUN.aborted)BFSound.cue("cmv")},Math.max(0,dur-30)*1000);RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
+function phase(name,dur,opts={}){clearTimeout(RUN.cwT);clearTimeout(RUN.encT);if(opts.enc&&dur>=8&&window.BFSound&&BFSound.fun&&BFSound.fun())RUN.encT=setTimeout(()=>{if(RUN.phase===name&&!RUN.paused&&!RUN.aborted)say(BFSound.line("dur",""))},Math.max(dur/2,dur-5)*1000);if(opts.cmvWarn&&window.BFSound)RUN.cwT=setTimeout(()=>{if(RUN.phase===name&&!RUN.aborted)BFSound.cue("cmv")},Math.max(0,dur-30)*1000);RUN.phase=name;RUN.t0=now();RUN.dur=dur;RUN.paused=false;RUN.skippable=!!opts.skippable;RUN.label=opts.label||name;RUN.info=opts.info||"";RUN.lastSec=null;$("#rPause").textContent="⏸ Pause";
   $("#rSkip").style.display=RUN.skippable?"":"none";$("#rSkip").textContent=/rest/.test(name)?"⏭ Passer le repos":"⏭ Passer";
   return new Promise(res=>{RUN.resolve=res}).then(v=>{if(RUN.aborted)throw new Abort();return v})}
 function waitChoice(html){RUN.phase="choice";RUN.dur=0;RUN.info="";$("#rSkip").style.display="none";$("#rSide").innerHTML=html;$("#rSide").style.display="block";
@@ -575,7 +577,7 @@ async function runCMV(label,prevPeak,prevLbl,opt){
     if(!opt.nogate)await zeroGate(label+(n>1||i>0?` · essai ${i+1}`:""),prevPeak);
     await phase("cd",CMV_PREP,{label:`${label} · essai ${i+1}/${n}`,info:"Relâchez… préparez-vous"});
     if(st.autoTare)tare(true);
-    say("Tirez !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=false;RUN.pullPeak=0;
+    say(funL("go","Tirez !"));beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=false;RUN.pullPeak=0;
     const pre=SIG.buf.slice(-10).map(x=>[x[0],x[1]-SIG.offset]);const r=recStart();r.push(...pre);
     await phase("pull",opt.nogate?st.trialDur:CMV_DUR,{label:`${label} · essai ${i+1}/${n}`,info:"Contraction maximale !"});
     recStop(r);beep(523,0.3);say("Relâchez");showMsg("Relâchez",900);
@@ -615,10 +617,10 @@ async function runExercise(p,ref,sess){
   RUN.nextIsWork=true;
   if(p.prep>0)await phase("prep",p.prep,{skippable:true,label:"Préparation",info:()=>p.name+" · "+exInfo()});
   outer: for(let s=0;s<p.sets;s++){for(let r=0;r<p.reps;r++){k++;
-    say(p.pattern==="explosif"?"Explosez !":"Tirez");beep(1046,0.2);
+    say(p.pattern==="explosif"?"Explosez !":funL("go","Tirez"));beep(1046,0.2);
     RUN.intLog=[[0,RUN.intensity]];RUN.repK=k;RUN.repN=total;RUN.setK=s+1;RUN.setN=p.sets;
     const rec=recStart();const st0=[FX.score,FX.spawned||0];
-    await phase("work",p.work,{label:`Travail ${k}/${total}`,info:()=>(p.sets>1?`Série ${s+1}/${p.sets} · `:"")+exInfo()});
+    await phase("work",p.work,{enc:true,label:`Travail ${k}/${total}`,info:()=>(p.sets>1?`Série ${s+1}/${p.sets} · `:"")+exInfo()});
     recStop(rec);beep(523,0.25);
     const lg=RUN.intLog.slice();const tgtAt=tt=>{let I=lg[0][1];for(const e of lg)if(e[0]<=tt)I=e[1];return targetFn({...p,intensity:I})(tt)};
     const a=analyzeRep(rec,tgtAt,RUN.ref,p.tol,p.pattern,p.work,RUN.fbMode);a.set=s+1;a.rep=r+1;a.intensity=RUN.intensity;a.ref=RUN.ref;if(RUN.repFb&&RUN.repFb.key===k+"|"+RUN.repFb.view){try{a.fb={vue:RUN.repFb.view,...RUN.repFb.result().metrics}}catch(e){}}else if(RUN.view==="balloon"&&(FX.spawned||0)>st0[1])a.fb={vue:"ballon",etoiles:FX.score-st0[0],apparues:FX.spawned-st0[1]};a.trace=downsample(rec,20);sess.reps.push(a);persistSess(sess);
@@ -626,6 +628,7 @@ async function runExercise(p,ref,sess){
     showMsg(msg,2200,a.inZone>=70||a.tReach!=null?"#3ddc84":"#ffb020");
     const lastRep=r===p.reps-1,lastAll=lastRep&&s===p.sets-1;
     if(lastRep&&window.BFSound)setTimeout(()=>BFSound.cue("serie"),900);
+    if(lastAll&&window.BFSound&&BFSound.fun&&BFSound.fun())setTimeout(()=>say(BFSound.line("fin","")),3600);
     RUN.nextIsWork=!lastAll;
     if(lastAll)break outer;
     let restLeft=lastRep?p.setRest:p.rest;
@@ -646,7 +649,7 @@ async function controlCMV(sess,k){
   RUN.forceView="cmv";RUN.cmvRecord=a?a.peak:0;RUN.cmvPrev=refPk;RUN.cmvPrevLbl="Départ :";
   await phase("cd",CMV_PREP,{label:"CMV de contrôle",info:`après le repos qui suit la répétition ${k} · relâchez`});
   if(st.autoTare)tare(true);
-  say("Contrôle, tirez fort !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=true;RUN.pullPeak=0;
+  say(funL("go","Contrôle, tirez fort !"));beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=true;RUN.pullPeak=0;
   const pre=SIG.buf.slice(-10).map(x=>[x[0],x[1]-SIG.offset]);const r=recStart();r.push(...pre);
   await phase("pull",CMV_DUR,{label:"CMV de contrôle",info:"Contraction maximale !"});
   recStop(r);beep(523,0.3);say("Relâchez");
@@ -936,7 +939,7 @@ function evStartNow(){if(DEV.mode==="off"){toast("Connectez le Progressor (ou mo
   const pre=SIG.buf.slice(-12).map(x=>[x[0],x[1]-SIG.offset]);EV.tStart=pre.length?pre.at(-1)[0]:0;
   EV.rec=recStart();EV.rec.push(...pre);EV.tStart=now();EV.tDev=pre.length?pre.at(-1)[0]:null;EV.livePk=0;beep(1046,0.15);
   // aligne les temps capteur sur 0 au démarrage
-  EV.rec.offsetDev=EV.tDev;evGoTxt("■ Arrêter la prise","bad");$("#eTare").disabled=true;$$("#eSide button").forEach(b=>b.disabled=true);wakeLock(true);if(evDelay()>0)say("Poussez");
+  EV.rec.offsetDev=EV.tDev;evGoTxt("■ Arrêter la prise","bad");$("#eTare").disabled=true;$$("#eSide button").forEach(b=>b.disabled=true);wakeLock(true);if(evDelay()>0)say(funL("go","Poussez"));
   const du=evDur();if(du>0){const t0=Date.now();EV.durT=setInterval(()=>{if(!EV.rec){clearInterval(EV.durT);return}const left=du-(Date.now()-t0)/1000;if(left<=0){clearInterval(EV.durT);evStop();return}evGoTxt("■ Arrêter la prise ("+left.toFixed(1).replace(".",",")+" s)","bad")},100)}}
 function evResetUi(){wakeLock(false);$("#eGo").textContent="▶ Démarrer la prise";$("#eGo").className="pri";$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px";$("#eTare").disabled=false;$$("#eSide button").forEach(b=>b.disabled=false)}
 function evStop(){clearInterval(EV.durT);if(!EV.rec)return;const r=recStop(EV.rec);EV.rec=null;beep(523,0.2);wakeLock(false);

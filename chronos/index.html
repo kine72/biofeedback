@@ -10,14 +10,14 @@
 <link rel="stylesheet" href="../shared/brand.css?v=10">
 <script src="../shared/diag.js?v=10"></script>
 <script src="../shared/update.js?v=3"></script>
-<script src="../shared/sound.js?v=2"></script>
+<script src="../shared/sound.js?v=3"></script>
 <style>
 :root{--bg:#0F172A;--bg2:#162033;--bg3:#1F2B40;--line:#2C3A52;--tx:#e8eef4;--mu:#94A3B8;--ac:#2FB3A2;--ok:#22c55e;--rest:#38bdf8;--warn:#f59e0b;--bad:#f43f5e}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 body{display:flex;flex-direction:column;min-height:100%}
 button,input,select{font:inherit;color:inherit}
-#sndCard select,#sndCard input[type=file]{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;width:100%;color:inherit}#sndCard .row{display:flex;gap:8px}#sndCard .row>*{flex:1}
+#sndCard select,#sndCard textarea,#sndCard input[type=file]{font:inherit;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;width:100%;color:inherit}#sndCard .row{display:flex;gap:8px}#sndCard .row>*{flex:1}
 button{cursor:pointer;background:var(--bg3);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:48px}
 button:active{transform:scale(.97)}
 button.on,button.pri{background:var(--ac);border-color:var(--ac);color:#04201c;font-weight:700}
@@ -184,6 +184,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 let AC=null;function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
 function beep(f=880,d=0.12,v=0.25){const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();o.type="triangle";o.frequency.value=f;const t=c.currentTime;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(v,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+d);o.connect(g).connect(c.destination);o.start(t);o.stop(t+d+0.05)}
 /* 09/12 : sonorité de fin de série commune avec Isofeed/Myofeed (shared/sound.js), voix choisie dans « 🔔 Sons » */
+function funL(k,t){return window.BFSound&&BFSound.line?BFSound.line(k,t):t}
 function endTone(){if(window.BFSound){try{BFSound.unlock();const k=BFSound.get().son||"bip";BFSound.play(k);window._sayDelay={bip:700,charge:1600,klaxon:500,cloche:1100,perso:1500}[k]||700;return}catch(e){}}[880,1175,1568].forEach((f,i)=>setTimeout(()=>beep(f,0.25,0.3),i*140))}
 let voiceOn=LS.get("voice",true);
 function say(t){if(!voiceOn||!window.speechSynthesis)return;if(window.BFSound){setTimeout(()=>BFSound.say(t,true),window._sayDelay||0);window._sayDelay=0;return}try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
@@ -215,7 +216,7 @@ $("#tPause").onclick=()=>{if(!T.run)return;if(!T.paused){T.paused=true;T.left=T.
 $("#tReset").onclick=()=>{doneAt=-99;T.run=false;T.paused=false;$("#tBig").textContent="0:00";$("#tBar").style.width="0";$$("#tPresets button").forEach(b=>b.classList.remove("on"));wake(false)};
 function tTick(){if(!T.run)return;const left=T.paused?T.left:T.end-now();$("#tBig").textContent=fmt(left);$("#tBar").style.width=(100*(1-left/T.dur)).toFixed(1)+"%";
   const sec=Math.ceil(left);if(!T.paused&&sec!==T.last){T.last=sec;if(sec<=3&&sec>=1)beep(660,0.1)}
-  if(!T.paused&&left<=0){T.run=false;$("#tBig").textContent="0:00";$("#tBar").style.width="100%";endTone();say("Série !");doneAt=now();$("#tCard").classList.add("flash");wake(false)}}
+  if(!T.paused&&left<=0){T.run=false;$("#tBig").textContent="0:00";$("#tBar").style.width="100%";endTone();say(funL("serie","Série !"));doneAt=now();$("#tCard").classList.add("flash");wake(false)}}
 
 /* ================= INTERVALLES ================= */
 const IBASE=[{n:"Rio 45 / 90 × 5",work:45,rest:90,reps:5,sets:1,setRest:120,prep:5},{n:"30 / 30 × 5",work:30,rest:30,reps:5,sets:1,setRest:120,prep:5},{n:"Tabata 20 / 10 × 8",work:20,rest:10,reps:8,sets:1,setRest:60,prep:5}];
@@ -235,9 +236,10 @@ $("#iStart").onclick=()=>{ac();fsOn();iPlan();I.run=true;I.paused=false;I.k=0;I.
 $("#iPause").onclick=()=>{if(!I.paused){I.paused=true;I.pauseAt=now()}else{I.paused=false;I.t0+=now()-I.pauseAt}iBtns()};
 $("#iSkip").onclick=()=>{iNextStep()};
 $("#iStop").onclick=()=>{doneAt=-99;I.run=false;iBtns();iIdle();$$("#iTimeline div").forEach(d=>d.style.opacity="");wake(false)};
-function iAnnounce(){const x=I.steps[I.k];if(!x)return;if(x.ty==="work"){beep(1046,0.3);say(x.r===1&&x.st===1?"C'est parti":"Travail")}else if(x.ty==="prep")say("Préparez-vous");else if(x.ty==="setrest"){endTone();say("Repos entre séries")}else{beep(523,0.25);say("Repos")}}
-function iNextStep(){I.k++;I.t0=now();I.last=null;if(I.k>=I.steps.length){I.run=false;iBtns();$("#iPhase").className="phase idle";$("#iTitle").textContent="Terminé ✓";$("#iBig").textContent="0:00";$("#iNext").textContent="";endTone();say("Terminé, bravo");doneAt=now();wake(false);return}iAnnounce()}
+function iAnnounce(){const x=I.steps[I.k];if(!x)return;if(x.ty==="work"){beep(1046,0.3);say(funL("go",x.r===1&&x.st===1?"C'est parti":"Travail"))}else if(x.ty==="prep")say("Préparez-vous");else if(x.ty==="setrest"){endTone();say("Repos entre séries")}else{beep(523,0.25);say("Repos")}}
+function iNextStep(){I.k++;I.t0=now();I.last=null;if(I.k>=I.steps.length){I.run=false;iBtns();$("#iPhase").className="phase idle";$("#iTitle").textContent="Terminé ✓";$("#iBig").textContent="0:00";$("#iNext").textContent="";endTone();say(funL("fin","Terminé, bravo"));doneAt=now();wake(false);return}iAnnounce()}
 function iTick(){if(!I.run)return;const x=I.steps[I.k];const el=(I.paused?I.pauseAt:now())-I.t0;const left=x.d-el;
+  if(x.ty==="work"&&!I.paused&&x.d>=8&&I.enc!==I.k&&el>=Math.max(x.d/2,x.d-5)&&window.BFSound&&BFSound.fun&&BFSound.fun()){I.enc=I.k;say(BFSound.line("dur",""))}
   $("#iPhase").className="phase "+(x.ty==="work"?"work":x.ty==="prep"?"prep":"rest");
   $("#iTitle").textContent=(I.paused?"PAUSE · ":"")+(x.ty==="work"?"TRAVAIL":x.ty==="prep"?"PRÉPARATION":x.ty==="setrest"?"REPOS ENTRE SÉRIES":"REPOS")+(x.r?` · rép. ${x.r} / ${IC.reps}`:"")+(IC.sets>1&&x.st?` · série ${x.st} / ${IC.sets}`:"");
   $("#iBig").textContent=fmt(left);$("#iBig").style.color=x.ty==="work"?"#22c55e":x.ty==="prep"?"#fde047":"#7dd3fc";
@@ -293,7 +295,7 @@ function mNext(){if(M.phase==="prep"||M.phase==="rest"){M.pi=0;mGo(M.seq[0][0],M
   M.pi++;if(M.pi<M.seq.length){mGo(M.seq[M.pi][0],M.seq[M.pi][1]);mCue();return}
   if(M.rep<MC.reps){M.rep++;M.pi=0;mGo(M.seq[0][0],M.seq[0][1]);mCue();return}
   if(M.set<MC.sets){M.set++;M.rep=1;mGo("rest",Math.max(3,MC.rest));endTone();say("Repos");return}
-  M.run=false;mBtns();$("#mTitle").textContent="Terminé ✓";$("#mBig").textContent="";endTone();say("Terminé, bravo");doneAt=now();wake(false)}
+  M.run=false;mBtns();$("#mTitle").textContent="Terminé ✓";$("#mBig").textContent="";endTone();say(funL("fin","Terminé, bravo"));doneAt=now();wake(false)}
 function mCue(){const ph=M.phase;if(ph==="ecc"){beep(440,0.18);say(MC.slow)}else if(ph==="con"){beep(1046,0.12);say(MC.fast)}else{beep(700,0.06);if(M.dur>=2)say(phTxt(ph))}}
 function mTick(){if(!M.run)return;const el=(M.paused?M.pauseAt:now())-M.t0,left=M.dur-el,f=clamp(el/M.dur,0,1);
   const lowPos=1,highPos=0;let pos=M.pos;const ph=M.phase;

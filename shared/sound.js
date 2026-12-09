@@ -32,10 +32,26 @@
     try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t); u.rate = 1;
       var v = voices().filter(function (x) { return x.voiceURI === s.voice; })[0]; u.lang = v ? v.lang : "fr-FR"; if (v) u.voice = v; /* 09/12 : Chrome Android choisit souvent la voix d'après la langue : sans ça, une voix fr-CA sortait avec l'accent de France */ speechSynthesis.speak(u); } catch (e) {}
   }
+  /* 09/12 : consignes rigolotes (québécoises par défaut), une phrase au hasard par moment, modifiables dans les réglages */
+  var PH = {
+    go: ["Envoye, pousse !", "Let's go, mon chum !", "Enweille, on y va !", "Donne tout ce que t'as !", "Pousse, pousse, pousse !", "Vas-y, lâche pas la patate !"],
+    dur: ["On niaise pas, là !", "Tiens bon !", "Lâche pas, t'es capable !", "Accroche-toi, ça achève !", "Pas le temps de niaiser !", "Ça brûle ? C'est bon signe !"],
+    serie: ["Ayoye, belle série !", "C'est écœurant, ça !", "Tiguidou, série finie !", "Pas pire pantoute !", "Wow, t'es en feu !", "Belle job !"],
+    fin: ["C'est fini, t'as été malade !", "Mission accomplie, mon chum !", "Bravo, va te chercher une bonne poutine !", "Bon travail, t'as tout donné !"]
+  };
+  var PHN = { go: "Départ (« Poussez ! », « Tirez ! »)", dur: "En plein effort (encouragement)", serie: "Fin de série", fin: "Fin de l'exercice" };
+  var lastL = {};
+  function fun() { return !!st().fun; }
+  function lines(kind) { var s = st(), a = s.phr && s.phr[kind]; return (a && a.length ? a : PH[kind]) || []; }
+  function line(kind, serious) {
+    if (!fun()) return serious; var a = lines(kind); if (!a.length) return serious;
+    var t, i = 0; do { t = a[Math.floor(Math.random() * a.length)]; } while (a.length > 1 && t === lastL[kind] && ++i < 6);
+    lastL[kind] = t; return t;
+  }
   function cue(kind) {
     var s = st();
     if (kind === "cmv") { tone(988, 0, .12); tone(988, .2, .12); setTimeout(function () { say("Attente nouvelle CMV"); }, 450); }
-    else if (kind === "serie") { var k = s.son || "bip"; (SONS[k] || SONS.bip)(); setTimeout(function () { say("Série terminée"); }, DUR[k] || 700); }
+    else if (kind === "serie") { var k = s.son || "bip"; (SONS[k] || SONS.bip)(); setTimeout(function () { say(line("serie", "Série terminée")); }, DUR[k] || 700); }
   }
   function settingsHTML() {
     var s = st(), k = s.son || "bip", vs = voices();
@@ -45,7 +61,14 @@
       '<label>Voix</label><div class="row"><select id="bfVoix"><option value="">Voix par défaut de la tablette</option>' + vs.map(function (v) { return '<option value="' + v.voiceURI.replace(/"/g, "&quot;") + '"' + (v.voiceURI === s.voice ? " selected" : "") + '>' + v.name + ' (' + ({"fr-CA":"Canada","fr-FR":"France","fr-BE":"Belgique","fr-CH":"Suisse"}[v.lang.replace("_","-")] || v.lang) + ')</option>'; }).join("") + '</select><button class="ghost" id="bfVoixT" type="button">▶ Tester</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="bfVoixOn"' + (s.voix === false ? "" : " checked") + '> Annonces vocales (« Série terminée », « Attente nouvelle CMV »)</label>' +
       '<div class="small muted">Pas de voix d\'homme dans la liste ? Elle dépend de la tablette : Paramètres Android › Synthèse vocale › moteur Google › Français, puis installer une autre voix.' + (vs.length ? "" : " (liste en cours de chargement : rouvrez les Réglages)") + '</div>' +
-      '<div class="row" style="margin-top:8px"><button class="ghost" id="bfCueS" type="button">▶ Fin de série</button><button class="ghost" id="bfCueC" type="button">▶ Attente nouvelle CMV</button></div>';
+      '<div class="row" style="margin-top:8px"><button class="ghost" id="bfCueS" type="button">▶ Fin de série</button><button class="ghost" id="bfCueC" type="button">▶ Attente nouvelle CMV</button></div>' + funHTML();
+  }
+  function funHTML() {
+    var s = st();
+    return '<label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="bfFun"' + (s.fun ? ' checked' : '') + '> 🍁 Consignes rigolotes (au hasard)</label>' +
+      '<div class="small muted">Décoché : consignes sérieuses (« Poussez ! », « Série terminée »…). À couper pour les patients qui n\'apprécieraient pas.</div>' +
+      '<details style="margin-top:6px"><summary>Modifier les phrases</summary>' + Object.keys(PH).map(function (k) { return '<label>' + PHN[k] + ' · une phrase par ligne</label><textarea id="bfPh_' + k + '" rows="4" style="width:100%;box-sizing:border-box">' + lines(k).join('\n').replace(/</g, '&lt;') + '</textarea>'; }).join('') +
+      '<div class="row" style="margin-top:8px"><button class="ghost" id="bfPhT" type="button">▶ Écouter une phrase</button><button class="ghost" id="bfPhR" type="button">↺ Phrases par défaut</button></div></details>';
   }
   function bind(root, rerender) {
     root = root || document; var q = function (id) { return root.querySelector("#" + id); };
@@ -59,9 +82,13 @@
     if (q("bfVoixOn")) q("bfVoixOn").onchange = function (e) { var o = st(); o.voix = e.target.checked; sv(o); };
     if (q("bfCueS")) q("bfCueS").onclick = function () { ac(); cue("serie"); };
     if (q("bfCueC")) q("bfCueC").onclick = function () { ac(); cue("cmv"); };
+    if (q("bfFun")) q("bfFun").onchange = function (e) { var o = st(); o.fun = e.target.checked; sv(o); };
+    Object.keys(PH).forEach(function (k) { var ta = q("bfPh_" + k); if (ta) ta.onchange = function () { var o = st(); o.phr = o.phr || {}; o.phr[k] = ta.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); if (!o.phr[k].length) delete o.phr[k]; sv(o); }; });
+    if (q("bfPhT")) q("bfPhT").onclick = function () { var ks = Object.keys(PH), k = ks[Math.floor(Math.random() * ks.length)], a = lines(k); say(a[Math.floor(Math.random() * a.length)] || "", true); };
+    if (q("bfPhR")) q("bfPhR").onclick = function () { var o = st(); delete o.phr; sv(o); Object.keys(PH).forEach(function (k) { var ta = q("bfPh_" + k); if (ta) ta.value = PH[k].join("\n"); }); };
     try { if (window.speechSynthesis && !voices().length && rerender) speechSynthesis.onvoiceschanged = function () { speechSynthesis.onvoiceschanged = null; rerender(); }; } catch (e) {}
   }
-  window.BFSound = { cue: cue, say: say, play: function (k) { (SONS[k] || SONS.bip)(); }, voices: voices, settingsHTML: settingsHTML, bind: bind, get: st, unlock: function () { try { ac(); } catch (e) {} } };
+  window.BFSound = { cue: cue, say: say, line: line, fun: fun, play: function (k) { (SONS[k] || SONS.bip)(); }, voices: voices, settingsHTML: settingsHTML, bind: bind, get: st, unlock: function () { try { ac(); } catch (e) {} } };
 
   /* Fenêtre « Effacer l'historique » : renvoie une promesse "patient" | "all" | null ; exp = true si « exporter avant » cochée */
   function erase(o) {

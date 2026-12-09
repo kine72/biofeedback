@@ -455,7 +455,7 @@ const cal = {
         if(n>1){ await this.countdown(3,"Essai "+n+" · préparez-vous","La contraction démarre à 0", ()=>{ const c=Math.ceil(3-(perf()-this._t0)/1000); if(c<=3&&c>=1&&c!==this._lb){ this._lb=c; audio.beep(660,0.1); } }); }
         this.buf={}; audio.beep(990,0.25);
         const ref={}; connected().forEach(s=>ref[s.id]=Math.max(0.15,...this.results[s.id].trials, 0));
-        if(window.BFSound) BFSound.say("Poussez !");
+        if(window.BFSound) BFSound.say(funL("go","Poussez !"));
         await this.countdown(4,"Contractez !"+(NT>1?" · essai "+n+"/"+NT:""),"Le plus fort possible… on garde le meilleur", ()=>this.liveBars(ref));
         audio.beep(440,0.3);
         for(const s of connected()){
@@ -790,7 +790,7 @@ function stopSeries(done){ if(!series.running) return;
 }
 function saveDraft(){ if(!recorder.cur) return; try{ store.set("draft",{...recorder.cur, samples:recorder.cur.samples.slice(-6000), reps:series.reps, controls:series.controls, patient:$("#patient").value||"", partial:true}); }catch(_){} }
 function maxOf(buf,rest){ let best=0; for(let i=0;i<buf.length;i++){ let sum=0,c=0; for(let j=i;j<buf.length&&buf[j].t-buf[i].t<=500;j++){ sum+=buf[j].mv; c++; } if(c) best=Math.max(best,sum/c); } return Math.max(0,best-(rest||0)); }
-function setPhase(ph,dur){ series.cwDone=false; series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); try{showAdj()}catch(_){} }
+function setPhase(ph,dur){ series.cwDone=false; series.encDone=false; series.phase=ph; series.tPhase=0; series.phaseDur=dur; series.lastBeep=null; renderAside(); try{showAdj()}catch(_){} }
 function seriesTick(dt){
   if(!series.running||series.paused) return; const s=connected()[0]; if(!s) return; const i=S.indexOf(s); const p=s.pct;
   series.tPhase+=dt;
@@ -805,12 +805,13 @@ function seriesTick(dt){
   if(series.phase==="startgate"){ series.restBuf.push(s.mv); if(series.restBuf.length>90) series.restBuf.shift(); }
   if(series.phase==="hold"){ const c=series.cur, pr=pRawMyo(s), t=series.tPhase; if(c.on==null&&pr>=10) c.on=t; if(c.on!=null&&c.reach==null&&pr>=c.lo) c.reach=t; }
   if(["startcd","endcd","ctrlprep"].includes(series.phase)){ const k=Math.ceil(series.phaseDur-series.tPhase); if(k>0&&k!==series.cdBeep){ series.cdBeep=k; audio.beep(660,0.08); } }
+  if(series.phase==="hold"&&!series.encDone&&series.phaseDur>=8&&series.tPhase>=Math.max(series.phaseDur/2,series.phaseDur-5)){ series.encDone=true; if(funOn()) BFSound.say(funL("dur","")); }
   if(series.tPhase<series.phaseDur) return;
   const ph=series.phase;
   if((ph==="rest"||ph==="setrest")&&series.ctrlDue){ series.ctrlDue=false; series.ctrlTrials=[]; setPhase("ctrlgate",1e9); return; }
   if(ph==="prep"||ph==="rest"||ph==="setrest"){
     series.k++; series.rep=series.k; series.set=Math.floor((series.k-1)/settings.seriesReps)+1;
-    setPhase("hold",settings.seriesHold); series.cur=newCur(); audio.tone(988,0.3,"triangle",0.2);
+    setPhase("hold",settings.seriesHold); series.cur=newCur(); audio.tone(988,0.3,"triangle",0.2); if(funOn()) BFSound.say(funL("go",""));
     game.score=0; game.spawned=0; game._sp=0; game.stars=[]; game.side=0; game.sideT=0; game.tot=0; game.inT=0;
   } else if(ph==="hold"){
     const c=series.cur; const rep={rep:series.k, set:series.set, seuil:c.lo, peak:+c.peak.toFixed(1), mean:+(c.sum/Math.max(1,c.n)).toFixed(1), inT:+(c.in/Math.max(1,c.n)*100).toFixed(0)}; rep.ok=rep.inT>=60; if(Z().goal==="above"&&c.on!=null&&c.reach!=null) rep.ms_seuil=Math.round((c.reach-c.on)*1000);
@@ -820,6 +821,7 @@ function seriesTick(dt){
     series.reps.push(rep); saveDraft();
     if(rep.ok){ audio.success(); spawn(W*0.5,H*0.45,"#22c55e",50,7); } else audio.fail();
     if((series.k%settings.seriesReps===0||series.k>=totalReps())&&window.BFSound) setTimeout(()=>BFSound.cue("serie"),700);
+    if(series.k>=totalReps()&&funOn()) setTimeout(()=>BFSound.say(funL("fin","")),3400);
     if(series.k>=totalReps()){ if(settings.endCmv&&s.mvc){ setPhase("endprep",settings.endRest||120); } else stopSeries(true); return; }
     const lastOfSet=series.k%settings.seriesReps===0;
     const due=s.mvc&&(settings.ctrl==="set"?(lastOfSet&&settings.seriesSets>1):(+settings.ctrl>0&&series.k%(+settings.ctrl)===0));
@@ -849,7 +851,9 @@ function startAgain(){ setPhase("startgate",1e9); }
 function startValidate(){ const s=connected()[0]; const best=Math.max(...series.startTrials); if(s&&best>0){ s.mvc=best; series.startMvc=best; store.set(calKey(s),{rest:s.rest,mvc:s.mvc,centered:s.centered,date:Date.now()}); } series.startCmvRes={val:best,trials:series.startTrials.slice(),at:Date.now()}; setPhase("prep",3); }
 /* 09/12 : CMV harmonisée avec Isofeed : témoin « relâché » → Mesurer → 3 s (bips 3-2-1) → 4 s → Refaire / Valider */
 const CMV_PREP=3, CMV_DUR=4;
-function cmvGo(){ audio.beep(990,0.25); if(window.BFSound) BFSound.say("Poussez !"); }
+function funL(k,t){ return window.BFSound&&BFSound.line?BFSound.line(k,t):t; }
+function funOn(){ return !!(window.BFSound&&BFSound.fun&&BFSound.fun()); }
+function cmvGo(){ audio.beep(990,0.25); if(window.BFSound) BFSound.say(funL("go","Poussez !")); }
 function endLaunch(){ series.cdBeep=0; setPhase("endcd",CMV_PREP); }
 function endAgain(){ setPhase("endgate",1e9); }
 function endValidate(){ stopSeries(true); }
@@ -1161,7 +1165,7 @@ function startAmi(){ const s=connected()[0]; if(!s){ toast("Connectez un capteur
   if(ami.type==="reps") Object.assign(ami,{ghost:null,stopAsk:false});
   recorder.begin("ami",ami.type==="reps"?"Répétitions AMI (≥ "+settings.repThr+" % CMV)":(ami.type==="flash"?"Contractions flash":"Contractions maintenues")+(settings.amiSets>1?" × "+settings.amiSets:""),{type:ami.type}); renderAside(); }
 function amiNextBout(){ Object.assign(ami,{peaks:[],armed:true,cur:0,trace:[],held:0,cont:0,below:0,reached:false,sum:0,n:0,startVals:[],endVals:[]}); }
-function endAmi(done){ if(!ami.running) return; ami.running=false; ami.phase="done";
+function endAmi(done){ if(!ami.running) return; ami.running=false; ami.phase="done"; if(done&&ami.type==="reps"&&funOn()) setTimeout(()=>BFSound.say(funL("fin","")),600);
   const R=ami.results, F=ami.type==="flash";
   const sum=ami.type==="reps"?{series:R.length,repetitions:R.map(r=>r.n).join(" / "),pic_max:R.map(r=>r.maxPk.toFixed(0)+" %").join(" / "),pic_moyen:R.map(r=>r.meanPk.toFixed(0)+" %").join(" / "),seuil:settings.repThr+" % CMV, perte "+settings.repLoss+" %"}:F?{series:R.length,contractions:R.map(r=>r.n).join(" / "),pic_moyen:(R.reduce((a,r)=>a+r.meanPk,0)/(R.length||1)).toFixed(0)+" %"}:{repetitions:R.length,duree_tenue:R.map(r=>r.held.toFixed(1)+" s").join(" / "),chute_moyenne:(R.reduce((a,r)=>a+(r.drop||0),0)/(R.length||1)).toFixed(0)+" %"};
   const a=recorder.end(sum); if(a) a.ami={type:ami.type,results:R.map(r=>({...r,trace:undefined,peaks:r.peaks?r.peaks.map(x=>+x.toFixed(0)):undefined}))}; store.set("session",recorder.activities);
@@ -1186,13 +1190,13 @@ function repNextSet(){ Object.assign(ami,{phase:"prep",t:0,rp:[],att:null,bad:0,
 function drawAmiReps(dt,s,p){
   const thr=settings.repThr, rel=settings.repRelax, loss=settings.repLoss;
   if(ami.running){ ami.t+=dt;
-    if(ami.phase==="prep"&&ami.t>=3){ ami.phase="work"; ami.t=0; ami.rp=[]; ami.att=null; ami.bad=0; ami.best=0; ami.trace=[]; audio.tone(988,0.3,"triangle",0.2); }
+    if(ami.phase==="prep"&&ami.t>=3){ if(funOn()) BFSound.say(funL("go","")); ami.phase="work"; ami.t=0; ami.rp=[]; ami.att=null; ami.bad=0; ami.best=0; ami.trace=[]; audio.tone(988,0.3,"triangle",0.2); }
     else if(ami.phase==="work"){ ami.trace.push([ami.t,p]); if(ami.trace.length>12000) ami.trace.shift();
       if(!ami.att&&p>=rel+10) ami.att={pk:p,above:0};
       if(ami.att){ ami.att.pk=Math.max(ami.att.pk,p); if(p>=thr) ami.att.above+=dt;
         if(p<=rel){ const a=ami.att; ami.att=null; const ok=a.pk>=thr&&a.above>=0.2, lossNow=ami.best?(ami.best-a.pk)/ami.best*100:0;
           if(ok) ami.best=Math.max(ami.best,a.pk);
-          const badRep=!ok||lossNow>loss; ami.rp.push({pk:a.pk,ok,loss:lossNow,bad:badRep}); ami.bad=badRep?ami.bad+1:0;
+          const badRep=!ok||lossNow>loss; ami.rp.push({pk:a.pk,ok,loss:lossNow,bad:badRep}); ami.bad=badRep?ami.bad+1:0; if(ami.bad===1&&funOn()) BFSound.say(funL("dur",""));
           if(ok) { audio.tone(badRep?660:1320,0.08,"square",0.12); spawn(W*0.3,H*0.3,badRep?"#f59e0b":"#22c55e",12,5); } else audio.tone(300,0.15,"sawtooth",0.1);
           if(ami.bad>=2){ repFinishSet(ok?"perte > "+loss+" %":"2 rép. sous "+thr+" %"); return; } } }
       if(ami.t>600){ repFinishSet("10 min"); return; } }

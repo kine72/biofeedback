@@ -146,3 +146,10 @@ test("09/12 : Chronos utilise les sons et la voix communs", () => {
 test("09/12 : la voix choisie impose sa langue (fr-CA)", () => {
   assert.match(read("shared/sound.js"), /u\.lang = v \? v\.lang : "fr-FR"/);
 });
+
+test("09/12 : consignes rigolotes communes (BFSound.line), modifiables, sérieuses par défaut", () => {
+  const snd = read("shared/sound.js");
+  assert.match(snd, /function line\(kind, serious\)/); assert.match(snd, /if \(!fun\(\)\) return serious;/); assert.match(snd, /bfFun/);
+  assert.match(read("isofeed/app.js"), /funL\("go","Tirez"\)/); assert.match(read("myofeed/app.js"), /funL\("go","Poussez !"\)/);
+  assert.match(read("chronos/index.html"), /funL\("fin","Terminé, bravo"\)/);
+});
