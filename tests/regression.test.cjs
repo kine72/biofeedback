@@ -135,3 +135,10 @@ test("09/12 : Myofeed mode Répétitions + CMV harmonisée (3 s / 4 s, Refaire)"
   assert.match(iso, /const CMV_PREP=3,CMV_DUR=4;/); assert.match(iso, /▶ Mesurer la CMV/);
   assert.match(iso, /phase\("pull",CMV_DUR,\{label:"CMV de contrôle"/);
 });
+
+test("09/12 : Chronos utilise les sons et la voix communs", () => {
+  const c = read("chronos/index.html");
+  assert.match(c, /shared\/sound\.js/); assert.match(read("chronos/sw.js"), /shared\/sound\.js/);
+  assert.match(c, /id="bSnd"/); assert.match(c, /BFSound\.play\(k\)/);
+  assert.match(c, /select\.sel\{/); // ne pas casser le style des menus existants
+});
