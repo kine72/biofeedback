@@ -142,3 +142,7 @@ test("09/12 : Chronos utilise les sons et la voix communs", () => {
   assert.match(c, /id="bSnd"/); assert.match(c, /BFSound\.play\(k\)/);
   assert.match(c, /select\.sel\{/); // ne pas casser le style des menus existants
 });
+
+test("09/12 : la voix choisie impose sa langue (fr-CA)", () => {
+  assert.match(read("shared/sound.js"), /u\.lang = v \? v\.lang : "fr-FR"/);
+});

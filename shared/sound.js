@@ -29,8 +29,8 @@
   function voices() { try { return (speechSynthesis.getVoices() || []).filter(function (v) { return /^fr/i.test(v.lang); }); } catch (e) { return []; } }
   function say(t, force) {
     var s = st(); if ((s.voix === false && !force) || !window.speechSynthesis) return;
-    try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; u.rate = 1;
-      var v = voices().filter(function (x) { return x.voiceURI === s.voice; })[0]; if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {}
+    try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t); u.rate = 1;
+      var v = voices().filter(function (x) { return x.voiceURI === s.voice; })[0]; u.lang = v ? v.lang : "fr-FR"; if (v) u.voice = v; /* 09/12 : Chrome Android choisit souvent la voix d'après la langue : sans ça, une voix fr-CA sortait avec l'accent de France */ speechSynthesis.speak(u); } catch (e) {}
   }
   function cue(kind) {
     var s = st();
@@ -42,7 +42,7 @@
     return '<b>Sons et voix</b>' +
       '<label>Sonorité de fin de série</label><div class="row"><select id="bfSon">' + Object.keys(NOMS).map(function (x) { return '<option value="' + x + '"' + (x === k ? " selected" : "") + '>' + NOMS[x] + '</option>'; }).join("") + '</select><button class="ghost" id="bfSonT" type="button">▶ Tester</button></div>' +
       '<div id="bfSonF" style="display:' + (k === "perso" ? "block" : "none") + '"><input type="file" id="bfSonFile" accept="audio/*"><div class="small muted">' + (s.fileName ? "Fichier : " + s.fileName : "Aucun fichier choisi.") + ' 1 Mo maximum, gardé dans l\'appli.</div></div>' +
-      '<label>Voix</label><div class="row"><select id="bfVoix"><option value="">Voix par défaut de la tablette</option>' + vs.map(function (v) { return '<option value="' + v.voiceURI.replace(/"/g, "&quot;") + '"' + (v.voiceURI === s.voice ? " selected" : "") + '>' + v.name + '</option>'; }).join("") + '</select><button class="ghost" id="bfVoixT" type="button">▶ Tester</button></div>' +
+      '<label>Voix</label><div class="row"><select id="bfVoix"><option value="">Voix par défaut de la tablette</option>' + vs.map(function (v) { return '<option value="' + v.voiceURI.replace(/"/g, "&quot;") + '"' + (v.voiceURI === s.voice ? " selected" : "") + '>' + v.name + ' (' + ({"fr-CA":"Canada","fr-FR":"France","fr-BE":"Belgique","fr-CH":"Suisse"}[v.lang.replace("_","-")] || v.lang) + ')</option>'; }).join("") + '</select><button class="ghost" id="bfVoixT" type="button">▶ Tester</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="bfVoixOn"' + (s.voix === false ? "" : " checked") + '> Annonces vocales (« Série terminée », « Attente nouvelle CMV »)</label>' +
       '<div class="small muted">Pas de voix d\'homme dans la liste ? Elle dépend de la tablette : Paramètres Android › Synthèse vocale › moteur Google › Français, puis installer une autre voix.' + (vs.length ? "" : " (liste en cours de chargement : rouvrez les Réglages)") + '</div>' +
       '<div class="row" style="margin-top:8px"><button class="ghost" id="bfCueS" type="button">▶ Fin de série</button><button class="ghost" id="bfCueC" type="button">▶ Attente nouvelle CMV</button></div>';
