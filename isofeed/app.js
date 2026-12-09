@@ -565,17 +565,19 @@ async function startSession(){
 async function askEva(title){RUN.forceView="gauge";RUN.label=title;RUN.phase="choice";$("#rTimer").textContent="";
   const v=await waitChoice(`<b>${title}</b> (0 = aucune, 10 = maximale)<div class="seg" style="margin-top:10px">${[...Array(11).keys()].map(i=>`<button onclick="RUN.choice(${i})" style="min-width:42px">${i}</button>`).join("")}</div><button class="ghost sm" style="margin-top:8px" onclick="RUN.choice(null)">Passer</button>`);
   hideSide();RUN.forceView=null;return v}
+/* 09/12 : CMV harmonisée (Isofeed et Myofeed, départ, contrôle, fin, après coup) : écran zéro + Tare → « Lancer la mesure » → 3 s de préparation → 4 s de mesure → Refaire / Valider */
+const CMV_PREP=3,CMV_DUR=4;
 async function runCMV(label,prevPeak,prevLbl,opt){
   opt=opt||{};const st=S();RUN.forceView="cmv";RUN.target=null;RUN.cmvPrev=prevPeak||0;RUN.cmvPrevLbl=prevLbl+" :";RUN.cmvRecord=0;
   const trials=[];let n=opt.single?1:st.trials;
   for(let i=0;i<n;i++){
     hideSide();
-    if(opt.gate)await zeroGate(label+(n>1||i>0?` · essai ${i+1}`:""),prevPeak);
-    await phase("cd",3,{label:`${label} · essai ${i+1}/${n}`,info:"Relâchez… préparez-vous"});
+    if(!opt.nogate)await zeroGate(label+(n>1||i>0?` · essai ${i+1}`:""),prevPeak);
+    await phase("cd",CMV_PREP,{label:`${label} · essai ${i+1}/${n}`,info:"Relâchez… préparez-vous"});
     if(st.autoTare)tare(true);
     say("Tirez !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=false;RUN.pullPeak=0;
     const pre=SIG.buf.slice(-10).map(x=>[x[0],x[1]-SIG.offset]);const r=recStart();r.push(...pre);
-    await phase("pull",st.trialDur,{label:`${label} · essai ${i+1}/${n}`,info:"Contraction maximale !"});
+    await phase("pull",opt.nogate?st.trialDur:CMV_DUR,{label:`${label} · essai ${i+1}/${n}`,info:"Contraction maximale !"});
     recStop(r);beep(523,0.3);say("Relâchez");showMsg("Relâchez",900);
     const a=analyzePull(r);a.trace=downsample(r,100);trials.push(a);
     RUN.cmvRecord=Math.max(RUN.cmvRecord,a.peak);
@@ -593,9 +595,9 @@ async function runCMV(label,prevPeak,prevLbl,opt){
 }
 /* Écran de validation avant une CMV : force en direct en très gros, Tare, puis « Lancer la mesure » */
 function zeroThr(prev){return Math.max(1,0.02*(prev||RUN.ref||0))}
-async function zeroGate(label,prev){showMsg("",0);RUN.forceView="zero";RUN.zeroLbl=label;RUN.zeroThr=zeroThr(prev);RUN.label=label;RUN.info="";
-  const pr=waitChoice(`<b>${label}</b><br><span class="small">Patient relâché, même position qu'au départ. La force doit être à zéro.</span><div class="row" style="margin-top:10px"><button class="sm" onclick="tare(true)">Tare (remettre à 0)</button><button class="ok" style="font-size:18px;padding:12px 18px" onclick="RUN.choice('go')">▶ Lancer la mesure</button></div>`);
-  $("#rSide").classList.add("gate");await pr;hideSide();RUN.forceView="cmv"}
+async function zeroGate(label,prev,opt){opt=opt||{};showMsg("",0);RUN.forceView="zero";RUN.zeroLbl=label;RUN.zeroThr=zeroThr(prev);RUN.label=label;RUN.info="";
+  const pr=waitChoice(`<b>${label}</b><br><span class="small">Patient relâché, même position qu'au départ. La force doit être à zéro.</span><div class="row" style="margin-top:10px"><button class="sm" onclick="tare(true)">Tare (remettre à 0)</button><button class="ok" style="font-size:18px;padding:12px 18px" onclick="RUN.choice('go')">▶ Mesurer la CMV</button>${opt.skip?`<button onclick="RUN.choice('skip')">Passer ce contrôle</button>`:""}</div><div class="small muted" style="margin-top:6px">3 s de préparation, puis 4 s de mesure.</div>`);
+  $("#rSide").classList.add("gate");const g=await pr;hideSide();RUN.forceView="cmv";return g}
 function drawZero(f){const ok=Math.abs(f)<(RUN.zeroThr||1);CX.textAlign="center";CX.textBaseline="middle";
     const t=fmtF(f)+" "+uF();CX.fillStyle=ok?OKC:"#ffb020";fitText(t,CW*0.9,Math.round(Math.min(CH*0.38,CW*0.22)),800);CX.fillText(t,CW/2,CH*0.34);
   const m=ok?"✓ À zéro : vous pouvez lancer":"Pas à zéro : relâchez ou faites la tare";CX.fillStyle=ok?OKC:"#ffb020";fitText(m,CW*0.9,Math.round(CH*0.05),700);CX.fillText(m,CW/2,CH*0.58)}
@@ -639,15 +641,18 @@ async function runExercise(p,ref,sess){
 }
 async function controlCMV(sess,k){
   const st=S(),refPk=sess.pre?.best?.peak||RUN.ref,keep=RUN.forceView,adj=RUN.adjustable;
-  {const g=await waitChoice(`<b>CMV de contrôle</b><br>Après la répétition ${k}. Même position, capteur à zéro.<div class="row" style="margin-top:10px"><button class="pri" onclick="RUN.choice('go')">▶ Lancer la mesure</button><button onclick="RUN.choice('skip')">Passer ce contrôle</button></div>`);hideSide();if(g==="skip")return "skip"}
-  RUN.forceView="cmv";RUN.cmvRecord=0;RUN.cmvPrev=refPk;RUN.cmvPrevLbl="Départ :";RUN.adjustable=false;showAdj();
-  await phase("cd",3,{label:"CMV de contrôle",info:`après le repos qui suit la répétition ${k} · relâchez`});
+  RUN.adjustable=false;showAdj();let a=null;
+  for(;;){if(await zeroGate(`CMV de contrôle · après la répétition ${k}`,refPk,{skip:!a})==="skip"){RUN.forceView=keep;RUN.adjustable=adj;showAdj();return "skip"}
+  RUN.forceView="cmv";RUN.cmvRecord=a?a.peak:0;RUN.cmvPrev=refPk;RUN.cmvPrevLbl="Départ :";
+  await phase("cd",CMV_PREP,{label:"CMV de contrôle",info:`après le repos qui suit la répétition ${k} · relâchez`});
   if(st.autoTare)tare(true);
   say("Contrôle, tirez fort !");beep(1046,0.25);showMsg("TIREZ !",900,"#3ddc84");RUN.celebrated=true;RUN.pullPeak=0;
   const pre=SIG.buf.slice(-10).map(x=>[x[0],x[1]-SIG.offset]);const r=recStart();r.push(...pre);
-  await phase("pull",st.trialDur,{label:"CMV de contrôle",info:"Contraction maximale !"});
+  await phase("pull",CMV_DUR,{label:"CMV de contrôle",info:"Contraction maximale !"});
   recStop(r);beep(523,0.3);say("Relâchez");
-  const a=analyzePull(r),d=pct(a.peak,refPk);
+  const a1=analyzePull(r);if(!a||a1.peak>a.peak)a=a1;
+  const rc=await waitChoice(`<b>CMV de contrôle</b><br>Cet essai : ${fmtF(a1.peak)} ${uF()} · meilleur : <b>${fmtF(a.peak)} ${uF()}</b> (départ ${fmtF(refPk)} ${uF()})<div class="row" style="margin-top:10px"><button onclick="RUN.choice('more')">↻ Refaire (meilleure gardée)</button><button class="ok" onclick="RUN.choice('ok')">Valider ✓</button></div>`);hideSide();if(rc!=="more")break}
+  const d=pct(a.peak,refPk);
   const c={afterRep:k,peak:a.peak,rfd200:a.rfd200,delta:d,decision:"continuer",at:Date.now()};sess.controls.push(c);persistSess(sess);
   let res="continue";
   if(d<=-st.ctrlDrop){
@@ -833,7 +838,7 @@ async function startGame(id){
   try{
     RUN.view=id==="tug"?"cmv":id;
     if(id==="tug"){const prev=gameRef();const st=S();const o={t:st.trials,a:st.autoTare};st.trials=3;
-      const r=await runCMV("Battre son record",$("#gRef").value==="manual"?0:prev,"CMV");st.trials=o.t;
+      const r=await runCMV("Battre son record",$("#gRef").value==="manual"?0:prev,"CMV",{nogate:true});st.trials=o.t;
       result={score:r.best.peak,label:fmtF(r.best.peak)+" "+uF()+(prev&&r.best.peak>prev&&$("#gRef").value!=="manual"?" 🏆 record battu":"")};}
     else if(id==="reflex"){result=await gameReflex(ref,lvl)}
     else if(id==="hold"){const key=$("#gRef").value,thr=clamp(+$("#eHoldThr").value||70,10,100),best=holdBest(key);

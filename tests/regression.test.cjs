@@ -125,3 +125,13 @@ test("08/12 : Isofeed évaluation (délai, durée, kiné, modifier, comparer)", 
   assert.doesNotMatch(iso, /^\$\("#eDelay"\)\.value=/m);
   assert.match(brand, /pdfHeader\(d,o\)/);
 });
+
+test("09/12 : Myofeed mode Répétitions + CMV harmonisée (3 s / 4 s, Refaire)", () => {
+  const iso = read("isofeed/app.js"), myo = read("myofeed/app.js");
+  assert.match(myo, /function drawAmiReps\(dt,s,p\)/); assert.match(myo, /function repFinishSet\(reason\)/);
+  assert.match(myo, /data-t="reps"/); assert.match(myo, /repThr:70, repLoss:15, repRest:60, repMin:9/);
+  assert.match(myo, /id="rbRepMore"/); // boutons d'arrêt visibles en plein écran
+  assert.match(myo, /const CMV_PREP=3, CMV_DUR=4;/); assert.match(myo, /"ctrlres"/); assert.match(myo, /"startcd"/); assert.match(myo, /"endcd"/);
+  assert.match(iso, /const CMV_PREP=3,CMV_DUR=4;/); assert.match(iso, /▶ Mesurer la CMV/);
+  assert.match(iso, /phase\("pull",CMV_DUR,\{label:"CMV de contrôle"/);
+});
