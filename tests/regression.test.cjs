@@ -158,3 +158,8 @@ test("09/12 : Chronos, suppression des préréglages perso par liste (plus de no
   const c = read("chronos/index.html");
   assert.match(c, /function delPicker\(/); assert.doesNotMatch(c, /Nom du préréglage à supprimer/); assert.doesNotMatch(c, /Nom de l'exercice à supprimer/);
 });
+
+test("10/12 : Chronos, minuteurs perso (enregistrer / supprimer)", () => {
+  const c = read("chronos/index.html");
+  assert.match(c, /LS\.get\("tpresets",\[\]\)/); assert.match(c, /id="tSave"/); assert.match(c, /id="tDel"/);
+});

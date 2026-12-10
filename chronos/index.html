@@ -52,7 +52,7 @@ main{flex:1;padding:12px;max-width:1100px;width:100%;margin:0 auto}
 .flash{animation:fl .6s 2}@keyframes fl{50%{background:#2FB3A2}}
 details>summary{cursor:pointer;color:var(--mu);margin-top:6px}
 /* plein écran pendant l'exercice */
-body.run header,body.run nav,body.run #tPresets,body.run #tCustomRow,body.run .hint,body.run #iPresets,body.run #iDet,body.run #mPresets,body.run #mSet,body.run #mTxt{display:none!important}
+body.run header,body.run nav,body.run #tPresets,body.run #tCustomRow,body.run #tUserRow,body.run .hint,body.run #iPresets,body.run #iDet,body.run #mPresets,body.run #mSet,body.run #mTxt{display:none!important}
 body.run main{max-width:none;padding:8px;display:flex;flex-direction:column}
 body.run .view.on{flex:1;display:flex;flex-direction:column}
 body.run .card{flex:1;display:flex;flex-direction:column;margin:0;padding:10px}
@@ -87,6 +87,7 @@ body.run .tempo>div:last-child{justify-content:center}
     <div class="bar" style="margin-top:12px"><i id="tBar"></i></div>
     <div class="grid" style="margin-top:14px" id="tPresets"></div>
     <div class="row" id="tCustomRow" style="margin-top:10px;align-items:flex-end"><div><label>Autre durée (s)</label><input type="number" id="tCustom" min="5" max="3600" value="60"></div><button id="tGo" style="flex:0 0 auto">▶ Lancer</button></div>
+    <div class="row" id="tUserRow" style="margin-top:8px"><button id="tSave">💾 Enregistrer comme minuteur perso</button><button id="tDel">🗑 Supprimer un minuteur perso</button></div>
     <div class="ctrl"><button id="tPlus">+15 s</button><button id="tPause">❙❙ Pause</button><button id="tReset">↺</button></div>
     <p class="small mu hint" style="text-align:center">Toucher un préréglage le lance aussitôt · bips à 3-2-1 · voix « Série ! » à la fin</p>
   </div>
@@ -207,8 +208,14 @@ $$("#nav button").forEach(b=>b.onclick=()=>{$$("#nav button").forEach(x=>x.class
 /* ================= MINUTEUR ================= */
 const T={run:false,paused:false,dur:0,end:0,left:0,last:null};
 const TPRE=[15,90,120,180];
-$("#tPresets").innerHTML=TPRE.map(v=>`<button class="preset" data-t="${v}">${v<60?v+" s":v%60?Math.floor(v/60)+" min "+v%60:v/60+" min"}${v>=60?" ("+v+" s)":""}</button>`).join("");
-$$("#tPresets button").forEach(b=>b.onclick=()=>tStart(+b.dataset.t));
+/* 10/12 : minuteurs perso (nom + durée), enregistrés sur la tablette, après les durées par défaut */
+let tUser=LS.get("tpresets",[]);
+const tFmt=v=>v<60?v+" s":v%60?Math.floor(v/60)+" min "+v%60:v/60+" min";
+function tPresets(){$("#tPresets").innerHTML=TPRE.map(v=>`<button class="preset" data-t="${v}">${tFmt(v)}${v>=60?" ("+v+" s)":""}</button>`).join("")+tUser.map(u=>`<button class="preset" data-t="${u.d}">★ ${u.n.replace(/</g,"&lt;")} <span class="mu small">${tFmt(u.d)}</span></button>`).join("");
+  $$("#tPresets button").forEach(b=>b.onclick=()=>tStart(+b.dataset.t))}
+tPresets();
+$("#tSave").onclick=()=>{const d=clamp(+$("#tCustom").value||60,5,3600);$("#tCustom").value=d;const n=prompt("Nom du minuteur (ex. Gainage, Étirements) pour "+tFmt(d)+" :",tFmt(d));if(!n||!n.trim())return;tUser=tUser.filter(u=>u.n!==n.trim()).concat([{n:n.trim(),d}]);LS.set("tpresets",tUser);tPresets()};
+$("#tDel").onclick=()=>delPicker("Supprimer un minuteur perso",()=>tUser.map(u=>u.n+" · "+tFmt(u.d)),k=>{tUser.splice(k,1);LS.set("tpresets",tUser);tPresets()});
 $("#tGo").onclick=()=>tStart(clamp(+$("#tCustom").value||60,5,3600));
 function tStart(d){ac();fsOn();T.run=true;T.paused=false;T.dur=d;T.end=now()+d;T.last=null;$("#tCard").classList.remove("flash");$$("#tPresets button").forEach(b=>b.classList.toggle("on",+b.dataset.t===d));$("#tPause").textContent="❙❙ Pause";wake(true);beep(660,0.08)}
 $("#tPlus").onclick=()=>{if(!T.run){tStart(15);return}if(T.paused){T.left+=15}else T.end+=15;T.dur+=15};
