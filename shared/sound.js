@@ -26,9 +26,99 @@
   };
   var NOMS = { bip: "Bip classique", charge: "Orgue de stade (Charge!)", klaxon: "Klaxon double", cloche: "Cloche douce", perso: "Mon son (fichier)" };
   var DUR = { bip: 700, charge: 1600, klaxon: 500, cloche: 1100, perso: 1500 };
+  /* 14/12 : « 🎙 Ma voix » : Vincent enregistre les consignes ; un enregistrement remplace la voix de synthèse pour la phrase identique.
+     Clé = texte normalisé (minuscules, sans ponctuation). Stockage IndexedDB « bfvoice » (par appareil), export/import d'un fichier .json
+     (pour la tablette et le téléphone). Blanc du début et de la fin coupé à l'enregistrement, pour que « Tirez ! » tombe à l'heure. */
+  var VOICE_LIST = [
+    ["Commun", ["Préparez-vous", "Repos", "Relâchez", "Série terminée", "Attente nouvelle CMV", "Terminé, bravo"]],
+    ["Isofeed", ["Tirez !", "Explosez !", "Contrôle, tirez fort !"]],
+    ["Myofeed", ["Poussez !", "Moins de 9 répétitions. Arrêt conseillé."]],
+    ["Chronos", ["C'est parti", "Travail", "Repos entre séries", "Série !"]],
+    ["Chronos · Tempo", ["Descends lentement", "Monte lentement", "Freine la descente", "Ramène lentement", "Relâche lentement", "Monte", "Descends", "Pousse", "Tire", "Remonte",
+      "Tiens en bas", "Tiens en haut", "Tiens, bras tendus", "Tiens, bras pliés", "Tiens, contracté"]]
+  ];
+  function norm(t) { return String(t || "").toLowerCase().replace(/[’']/g, " ").replace(/[^a-z0-9àâäçéèêëîïôöùûüÿœæ]+/g, " ").trim(); }
+  var MV = (function () {
+    var urls = {}, texts = {}, cur = null, dbp = null;
+    function db() { if (!dbp) dbp = new Promise(function (res, rej) { var r = indexedDB.open("bfvoice", 1); r.onupgradeneeded = function () { r.result.createObjectStore("clips"); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); return dbp; }
+    function tx(mode, fn) { return db().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction("clips", mode), o = t.objectStore("clips"), out = fn(o); t.oncomplete = function () { res(out && out.result); }; t.onerror = function () { rej(t.error); }; }); }); }
+    function load() { return db().then(function (d) { return new Promise(function (res) { var o = d.transaction("clips").objectStore("clips").openCursor(); Object.keys(urls).forEach(function (k) { URL.revokeObjectURL(urls[k]); }); urls = {}; texts = {};
+      o.onsuccess = function () { var c = o.result; if (c) { urls[c.key] = URL.createObjectURL(c.value.blob); texts[c.key] = c.value.t; c.continue(); } else res(); }; o.onerror = function () { res(); }; }); }); }
+    try { load().catch(function () {}); } catch (e) {}
+    function has(t) { return !!urls[norm(t)]; }
+    function play(t) { var u = urls[norm(t)]; if (!u) return false; try { if (window.speechSynthesis) speechSynthesis.cancel(); if (cur) cur.pause(); cur = new Audio(u); cur.play().catch(function () {}); } catch (e) { return false; } return true; }
+    function put(t, blob) { return tx("readwrite", function (o) { o.put({ t: t, blob: blob, at: Date.now() }, norm(t)); }).then(load); }
+    function del(t) { return tx("readwrite", function (o) { o.delete(norm(t)); }).then(load); }
+    function count() { return Object.keys(urls).length; }
+    /* WAV mono 16 bits */
+    function wav(data, rate) { var b = new ArrayBuffer(44 + data.length * 2), v = new DataView(b), w = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      w(0, "RIFF"); v.setUint32(4, 36 + data.length * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, data.length * 2, true);
+      for (var i = 0; i < data.length; i++) { var x = Math.max(-1, Math.min(1, data[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); } return new Blob([b], { type: "audio/wav" }); }
+    /* coupe les blancs, normalise le volume, rééchantillonne à 22 050 Hz */
+    function trim(blob) { return blob.arrayBuffer().then(function (ab) { return ac().decodeAudioData(ab); }).then(function (buf) {
+      var d = buf.getChannelData(0), n = d.length, mx = 0, i; for (i = 0; i < n; i++) mx = Math.max(mx, Math.abs(d[i]));
+      if (mx < 0.01) throw new Error("silence"); var th = mx * 0.08, a = 0, z = n - 1; while (a < n && Math.abs(d[a]) < th) a++; while (z > a && Math.abs(d[z]) < th) z--;
+      a = Math.max(0, a - Math.round(0.04 * buf.sampleRate)); z = Math.min(n, z + Math.round(0.15 * buf.sampleRate));
+      var len = z - a, R = 22050, out = Math.max(1, Math.round(len * R / buf.sampleRate)), g = 0.9 / mx, r = new Float32Array(out);
+      for (i = 0; i < out; i++) { var x = i * buf.sampleRate / R + a, k = Math.floor(x), f = x - k; r[i] = ((d[k] || 0) * (1 - f) + (d[k + 1] || 0) * f) * g; }
+      return wav(r, R); }); }
+    var rec = null;
+    function start() { return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
+      var chunks = [], mr = new MediaRecorder(stream); rec = { mr: mr, stream: stream, done: new Promise(function (res) { mr.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); }; mr.onstop = function () { stream.getTracks().forEach(function (t) { t.stop(); }); res(new Blob(chunks, { type: mr.mimeType || "audio/webm" })); }; }) };
+      mr.start(); rec.timer = setTimeout(stop, 5000); return rec.done; }); }
+    function stop() { if (rec && rec.mr.state !== "inactive") { clearTimeout(rec.timer); rec.mr.stop(); } }
+    function b64(blob) { return new Promise(function (res) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1]); }; r.readAsDataURL(blob); }); }
+    function exportFile() { return db().then(function (d) { return new Promise(function (res) { var all = [], o = d.transaction("clips").objectStore("clips").openCursor(); o.onsuccess = function () { var c = o.result; if (c) { all.push(c.value); c.continue(); } else res(all); }; }); })
+      .then(function (all) { return Promise.all(all.map(function (x) { return b64(x.blob).then(function (b) { return { t: x.t, type: x.blob.type, b64: b }; }); })); })
+      .then(function (clips) { var f = new Blob([JSON.stringify({ app: "bf-voice", v: 1, date: new Date().toISOString(), clips: clips })], { type: "application/json" }), a = document.createElement("a");
+        a.href = URL.createObjectURL(f); a.download = "ma-voix-biofeedback.json"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return clips.length; }); }
+    function importFile(file) { return file.text().then(function (txt) { var j = JSON.parse(txt); if (j.app !== "bf-voice" || !j.clips) throw new Error("format");
+      return tx("readwrite", function (o) { j.clips.forEach(function (c) { var bin = atob(c.b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); o.put({ t: c.t, blob: new Blob([u], { type: c.type || "audio/wav" }), at: Date.now() }, norm(c.t)); }); })
+        .then(load).then(function () { return j.clips.length; }); }); }
+    return { has: has, play: play, put: put, del: del, count: count, trim: trim, start: start, stop: stop, exportFile: exportFile, importFile: importFile, texts: function () { return texts; }, recording: function () { return !!(rec && rec.mr.state === "recording"); } };
+  })();
+  function voiceHTML() {
+    var extra = Object.keys(MV.texts()).map(function (k) { return MV.texts()[k]; }).filter(function (t) { return !VOICE_LIST.some(function (g) { return g[1].some(function (x) { return norm(x) === norm(t); }); }); });
+    var groups = VOICE_LIST.concat([["Consignes rigolotes", Object.keys(PH).reduce(function (a, k) { return a.concat(lines(k)); }, [])]]);
+    if (extra.length) groups.push(["Autres enregistrements", extra]);
+    var row = function (t) { var on = MV.has(t), e = t.replace(/"/g, "&quot;");
+      return '<div class="bfvR" style="display:flex;gap:6px;align-items:center;margin:4px 0"><span style="flex:1">' + (on ? "🟢 " : "⚪ ") + t.replace(/</g, "&lt;") + '</span>' +
+        '<button type="button" class="ghost" data-vrec="' + e + '" style="flex:0 0 auto;padding:6px 10px">🎙 ' + (on ? "Refaire" : "Enregistrer") + '</button>' +
+        (on ? '<button type="button" class="ghost" data-vplay="' + e + '" style="flex:0 0 auto;padding:6px 10px">▶</button><button type="button" class="ghost" data-vdel="' + e + '" style="flex:0 0 auto;padding:6px 10px">🗑</button>' : '') + '</div>'; };
+    return '<details id="bfMV" style="margin-top:14px"' + (MV._open ? " open" : "") + '><summary>🎙 Ma voix (' + MV.count() + ' consigne' + (MV.count() > 1 ? "s" : "") + ' enregistrée' + (MV.count() > 1 ? "s" : "") + ')</summary>' +
+      '<div class="small muted">🎙 puis dites la consigne (arrêt automatique à 5 s, ou retouchez ■). Une consigne enregistrée remplace la voix de synthèse ; les autres restent en synthèse. Enregistrez au calme, à 20 cm.</div>' +
+      '<div id="bfMVmsg" class="small" style="min-height:1.2em;margin:4px 0"></div>' +
+      groups.map(function (g) { return '<details style="margin-top:6px"><summary>' + g[0] + ' (' + g[1].filter(MV.has).length + '/' + g[1].length + ')</summary>' + g[1].map(row).join("") + '</details>'; }).join("") +
+      '<div class="row" style="margin-top:10px"><button type="button" class="ghost" id="bfMVexp">⬇ Exporter ma voix</button><button type="button" class="ghost" id="bfMVimpB">⬆ Importer</button><input type="file" id="bfMVimp" accept=".json,application/json" style="display:none"></div>' +
+      '<div class="small muted">L\'export crée le fichier « ma-voix-biofeedback.json » (Téléchargements). Envoyez-le sur l\'autre tablette ou le téléphone, puis « Importer » dans n\'importe laquelle des 3 applis.</div></details>';
+  }
+  function bindVoice(root) {
+    var box = root.querySelector("#bfMV"); if (!box) return;
+    var msg = function (t, c) { var m = root.querySelector("#bfMVmsg"); if (m) { m.textContent = t; m.style.color = c || ""; } };
+    var redraw = function (t, c) { var openG = [].slice.call(box.querySelectorAll("details")).filter(function (d) { return d.open; }).map(function (d) { return d.querySelector("summary").textContent.split(" (")[0]; });
+      MV._open = true; var w = document.createElement("div"); w.innerHTML = voiceHTML(); var nb = w.firstChild; box.replaceWith(nb); box = nb;
+      [].slice.call(box.querySelectorAll("details")).forEach(function (d) { if (openG.indexOf(d.querySelector("summary").textContent.split(" (")[0]) >= 0) d.open = true; });
+      bindVoice(root); if (t) msg(t, c); };
+    box.addEventListener("toggle", function () { MV._open = box.open; });
+    [].slice.call(box.querySelectorAll("[data-vplay]")).forEach(function (b) { b.onclick = function () { MV.play(b.dataset.vplay); }; });
+    [].slice.call(box.querySelectorAll("[data-vdel]")).forEach(function (b) { b.onclick = function () { if (b.dataset.ok) { MV.del(b.dataset.vdel).then(function () { redraw("Supprimé : retour à la voix de synthèse."); }); } else { b.dataset.ok = 1; b.textContent = "Confirmer ?"; } }; });
+    [].slice.call(box.querySelectorAll("[data-vrec]")).forEach(function (b) { b.onclick = function () {
+      if (MV.recording()) { MV.stop(); return; }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { msg("Micro indisponible dans ce navigateur.", "#f43f5e"); return; }
+      var t = b.dataset.vrec; b.textContent = "■"; b.style.background = "#dc2626"; b.style.color = "#fff"; msg("🔴 Parlez : « " + t + " »", "#f43f5e");
+      MV.start().then(function (blob) { msg("Traitement…"); return MV.trim(blob); }).then(function (w) { return MV.put(t, w); })
+        .then(function () { redraw("✓ Enregistré : « " + t + " »", "#22c55e"); MV.play(t); })
+        .catch(function (e) { redraw(e && e.message === "silence" ? "Rien entendu : rapprochez-vous du micro et recommencez." : (e && e.name === "NotAllowedError" ? "Micro refusé : autorisez le micro pour cette appli dans Chrome." : "Échec de l'enregistrement."), "#f43f5e"); });
+    }; });
+    var ex = root.querySelector("#bfMVexp"); if (ex) ex.onclick = function () { if (!MV.count()) { msg("Rien à exporter pour l'instant."); return; } MV.exportFile().then(function (n) { msg("✓ " + n + " consigne(s) exportée(s) dans Téléchargements.", "#22c55e"); }); };
+    var ib = root.querySelector("#bfMVimpB"); if (ib) ib.onclick = function () { root.querySelector("#bfMVimp").click(); };
+    var im = root.querySelector("#bfMVimp"); if (im) im.onchange = function (e) { var f = e.target.files[0]; if (!f) return; MV.importFile(f).then(function (n) { redraw("✓ " + n + " consigne(s) importée(s).", "#22c55e"); }).catch(function () { msg("Fichier non reconnu (il faut « ma-voix-biofeedback.json »).", "#f43f5e"); }); };
+  }
   function voices() { try { return (speechSynthesis.getVoices() || []).filter(function (v) { return /^fr/i.test(v.lang); }); } catch (e) { return []; } }
   function say(t, force) {
-    var s = st(); if ((s.voix === false && !force) || !window.speechSynthesis) return;
+    var s = st(); if (s.voix === false && !force) return;
+    if (t && MV.play(t)) return;
+    if (!window.speechSynthesis) return;
     try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t); u.rate = 1;
       var v = voices().filter(function (x) { return x.voiceURI === s.voice; })[0]; u.lang = v ? v.lang : "fr-FR"; if (v) u.voice = v; /* 09/12 : Chrome Android choisit souvent la voix d'après la langue : sans ça, une voix fr-CA sortait avec l'accent de France */ speechSynthesis.speak(u); } catch (e) {}
   }
@@ -61,7 +151,7 @@
       '<label>Voix</label><div class="row"><select id="bfVoix"><option value="">Voix par défaut de la tablette</option>' + vs.map(function (v) { return '<option value="' + v.voiceURI.replace(/"/g, "&quot;") + '"' + (v.voiceURI === s.voice ? " selected" : "") + '>' + v.name + ' (' + ({"fr-CA":"Canada","fr-FR":"France","fr-BE":"Belgique","fr-CH":"Suisse"}[v.lang.replace("_","-")] || v.lang) + ')</option>'; }).join("") + '</select><button class="ghost" id="bfVoixT" type="button">▶ Tester</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="bfVoixOn"' + (s.voix === false ? "" : " checked") + '> Annonces vocales (« Série terminée », « Attente nouvelle CMV »)</label>' +
       '<div class="small muted">Pas de voix d\'homme dans la liste ? Elle dépend de la tablette : Paramètres Android › Synthèse vocale › moteur Google › Français, puis installer une autre voix.' + (vs.length ? "" : " (liste en cours de chargement : rouvrez les Réglages)") + '</div>' +
-      '<div class="row" style="margin-top:8px"><button class="ghost" id="bfCueS" type="button">▶ Fin de série</button><button class="ghost" id="bfCueC" type="button">▶ Attente nouvelle CMV</button></div>' + funHTML();
+      '<div class="row" style="margin-top:8px"><button class="ghost" id="bfCueS" type="button">▶ Fin de série</button><button class="ghost" id="bfCueC" type="button">▶ Attente nouvelle CMV</button></div>' + funHTML() + voiceHTML();
   }
   function funHTML() {
     var s = st();
@@ -86,9 +176,10 @@
     Object.keys(PH).forEach(function (k) { var ta = q("bfPh_" + k); if (ta) ta.onchange = function () { var o = st(); o.phr = o.phr || {}; o.phr[k] = ta.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); if (!o.phr[k].length) delete o.phr[k]; sv(o); }; });
     if (q("bfPhT")) q("bfPhT").onclick = function () { var ks = Object.keys(PH), k = ks[Math.floor(Math.random() * ks.length)], a = lines(k); say(a[Math.floor(Math.random() * a.length)] || "", true); };
     if (q("bfPhR")) q("bfPhR").onclick = function () { var o = st(); delete o.phr; sv(o); Object.keys(PH).forEach(function (k) { var ta = q("bfPh_" + k); if (ta) ta.value = PH[k].join("\n"); }); };
+    bindVoice(root);
     try { if (window.speechSynthesis && !voices().length && rerender) speechSynthesis.onvoiceschanged = function () { speechSynthesis.onvoiceschanged = null; rerender(); }; } catch (e) {}
   }
-  window.BFSound = { cue: cue, say: say, line: line, fun: fun, play: function (k) { (SONS[k] || SONS.bip)(); }, voices: voices, settingsHTML: settingsHTML, bind: bind, get: st, unlock: function () { try { ac(); } catch (e) {} } };
+  window.BFSound = { cue: cue, say: say, line: line, fun: fun, myVoice: MV, play: function (k) { (SONS[k] || SONS.bip)(); }, voices: voices, settingsHTML: settingsHTML, bind: bind, get: st, unlock: function () { try { ac(); } catch (e) {} } };
 
   /* Fenêtre « Effacer l'historique » : renvoie une promesse "patient" | "all" | null ; exp = true si « exporter avant » cochée */
   function erase(o) {

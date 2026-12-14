@@ -171,3 +171,9 @@ test("14/12 : écran toujours allumé pendant un exercice (règle permanente)", 
   assert.match(iso, /visibilitychange",\(\)=>\{if\(document\.visibilityState==="visible"&&\(RUN\.active\|\|EV\.rec\)\)wakeLock\(true\)/);
   assert.match(myo, /function keepAwake/); assert.match(re, /wakeLock\?\.request\("screen"\)/);
 });
+
+test("14/12 : « Ma voix » : enregistrements prioritaires sur la synthèse, export / import", () => {
+  const snd = read("shared/sound.js");
+  assert.match(snd, /if \(t && MV\.play\(t\)\) return;/); assert.match(snd, /ma-voix-biofeedback\.json/);
+  assert.match(snd, /function importFile/); assert.match(snd, /"Tirez !"/); assert.match(snd, /"Poussez !"/); assert.match(snd, /"Travail"/);
+});
