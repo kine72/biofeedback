@@ -163,3 +163,11 @@ test("10/12 : Chronos, minuteurs perso (enregistrer / supprimer)", () => {
   const c = read("chronos/index.html");
   assert.match(c, /LS\.get\("tpresets",\[\]\)/); assert.match(c, /id="tSave"/); assert.match(c, /id="tDel"/);
 });
+
+test("14/12 : écran toujours allumé pendant un exercice (règle permanente)", () => {
+  const c = read("chronos/index.html"), iso = read("isofeed/app.js"), myo = read("myofeed/app.js"), re = read("reaction/index.html");
+  assert.match(c, /\(T\.run\|\|I\.run\|\|M\.run\|\|SW\.run\|\|Metro\.run\)\)wake\(true\)/);
+  ["tStart", "iStart", "mStart", "metroStart", "swGo"].forEach(k => assert.ok(new RegExp(k + "[\\s\\S]{0,400}wake\\(true\\)").test(c), k));
+  assert.match(iso, /visibilitychange",\(\)=>\{if\(document\.visibilityState==="visible"&&\(RUN\.active\|\|EV\.rec\)\)wakeLock\(true\)/);
+  assert.match(myo, /function keepAwake/); assert.match(re, /wakeLock\?\.request\("screen"\)/);
+});

@@ -264,7 +264,9 @@ function openRunner(views){RUN.sMax=0;RUN.bigPk=0;RUN.goodT=0;RUN.health=1;RUN.l
   $("#rView").style.display=views.length>1?"":"none";
   wakeLock(true);resizeCanvas();}
 function closeRunner(){RUN.active=false;RUN.phase="";$("#runner").classList.remove("on");$("#flash").style.display="none";wakeLock(false);for(const r of [...SIG.recs])SIG.recs.delete(r)}
-let WL=null;async function wakeLock(on){try{if(on&&navigator.wakeLock)WL=await navigator.wakeLock.request("screen");else if(WL){WL.release();WL=null}}catch(e){}}
+/* Règle : l'écran ne s'éteint jamais pendant un exercice ou une prise. Android relâche le verrou quand l'appli passe en arrière-plan : on le reprend au retour. */
+let WL=null;async function wakeLock(on){try{if(on&&navigator.wakeLock){if(!WL){WL=await navigator.wakeLock.request("screen");WL.addEventListener("release",()=>WL=null)}}else if(!on&&WL){WL.release();WL=null}}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(RUN.active||EV.rec))wakeLock(true)});
 $("#rSkip").onclick=()=>{if(RUN.skippable&&RUN.resolve)RUN.resolve("skip")};
 $("#rPause").onclick=()=>{if(RUN.phase==="choice")return;if(!RUN.paused){RUN.paused=true;RUN.pauseT=now();$("#rPause").textContent="▶ Reprendre"}else{RUN.t0+=now()-RUN.pauseT;RUN.paused=false;$("#rPause").textContent="⏸ Pause"}};
 $("#rStop").onclick=()=>{if(confirmStop()){RUN.aborted=true;RUN.resolve&&RUN.resolve("abort")}};

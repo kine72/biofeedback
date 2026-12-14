@@ -195,7 +195,7 @@ function sndRender(){if(!window.BFSound)return;const c=$("#sndCard");c.innerHTML
 $("#bSnd").onclick=()=>{ac();sndRender();$("#sndOv").style.display="flex"};$("#sndClose").onclick=()=>{$("#sndOv").style.display="none"};$("#sndOv").onclick=e=>{if(e.target.id==="sndOv")$("#sndOv").style.display="none"};
 /* ---- écran allumé ---- */
 let WL=null;async function wake(on){try{if(on&&navigator.wakeLock&&!WL){WL=await navigator.wakeLock.request("screen");WL.addEventListener("release",()=>WL=null)}else if(!on&&WL){WL.release();WL=null}}catch(e){}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(T.run||I.run||M.run||SW.run))wake(true)});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(T.run||I.run||M.run||SW.run||Metro.run))wake(true)});
 const now=()=>performance.now()/1000;
 /* ---- plein écran pendant l'exercice (reste 4 s sur « Terminé ») ---- */
 let doneAt=-99;function fsOn(){try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen({navigationUI:"hide"}).catch(()=>{})}catch(e){}}
