@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0F172A">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Myofeed — biofeedback EMG</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="../shared/brand.css?v=10"><meta name="x-v" content="23">
+<script src="../shared/diag.js?v=10"></script>
+<script src="../shared/update.js?v=4"></script>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#0F172A; --panel:#162033; --panel2:#1F2B40; --line:#2C3A52; --text:#e8eefc; --muted:#8c9bbd;
+  --accent:#2FB3A2; --ok:#22c55e; --warn:#f59e0b; --bad:#f43f5e;
+  --a:#38bdf8; --b:#f472b6; --r:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:var(--panel2);border-radius:12px;padding:10px 16px;min-height:44px;transition:transform .08s,background .2s}
+button:active{transform:scale(.97)}
+button.primary{background:var(--accent);color:#04201c;font-weight:700}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button.danger{background:#3a1420;color:#ffb3c1}
+button:disabled{opacity:.4;pointer-events:none}
+input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--accent);height:36px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.app{display:grid;grid-template-rows:auto auto 1fr;height:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.logo{font-weight:800;font-size:20px;letter-spacing:.3px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.logo svg{width:28px;height:28px}
+.patient{max-width:220px}
+.spacer{flex:1}
+.chip{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:6px 8px 6px 12px;min-height:48px}
+.chip .dot{width:12px;height:12px;border-radius:50%;background:#475569;flex:none}
+.chip.on .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.chip.wait .dot{background:var(--warn);animation:pulse 1s infinite}
+.chip .nm{font-weight:700;font-size:14px;line-height:1.1}
+.chip .sub{font-size:12px;color:var(--muted);line-height:1.1}
+.chip button{min-height:36px;padding:6px 12px;font-size:14px}
+@keyframes pulse{50%{opacity:.3}}
+nav{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:transparent;color:var(--muted);font-weight:600;padding:10px 18px;border-radius:12px;display:flex;gap:8px;align-items:center}
+nav button.active{background:var(--panel2);color:var(--text);box-shadow:inset 0 -3px 0 var(--accent)}
+nav .right{margin-left:auto;display:flex;gap:6px}
+main{display:grid;grid-template-columns:1fr 320px;min-height:0}
+.stage{position:relative;min-width:0;min-height:0}
+canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:14px 16px;overflow-y:auto}
+aside h3{margin:6px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin:10px 0}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.stat{display:flex;justify-content:space-between;align-items:baseline;padding:4px 0}
+.stat b{font-size:22px;font-variant-numeric:tabular-nums}
+.seg{display:flex;background:var(--bg);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;background:transparent;min-height:38px;padding:6px 8px;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--panel2);color:var(--text);font-weight:700}
+.toggle{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+.sw{width:52px;height:30px;border-radius:15px;background:#334155;position:relative;flex:none;padding:0;min-height:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.sw.on{background:var(--accent)}.sw.on::after{left:25px}
+.big{width:100%;min-height:58px;font-size:18px;font-weight:800;margin-top:8px}
+.banner{position:absolute;left:50%;transform:translateX(-50%);top:10px;padding:4px 6px 4px 12px!important;background:#1e293bcc;backdrop-filter:blur(6px);border:1px solid var(--line);padding:8px 14px;border-radius:12px;font-size:14px;display:flex;gap:10px;align-items:center;z-index:3;white-space:nowrap}
+.banner button{min-height:34px;padding:4px 12px;font-size:14px}
+.hold{position:absolute;right:18px;bottom:18px;z-index:3;width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#2dd4bf55,#0f766e66);border:2px solid var(--accent);font-weight:800;font-size:14px;color:var(--text);display:none}
+.hold.show{display:block}
+.overlay{position:fixed;inset:0;background:#050a14e6;backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+.overlay.show{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px 28px;width:min(720px,100%);max-height:92vh;overflow:auto}
+.modal h2{margin:0 0 8px}
+.modal p{color:var(--muted);margin:6px 0}
+.steps{display:flex;gap:8px;margin:14px 0}
+.steps div{flex:1;height:6px;border-radius:3px;background:var(--line)}
+.steps div.done{background:var(--accent)}.steps div.cur{background:var(--warn)}
+.calbig{font-size:88px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin:6px 0}
+.calmsg{font-size:26px;text-align:center;font-weight:700;min-height:36px}
+.calbar{height:26px;background:var(--bg);border-radius:13px;overflow:hidden;margin:16px 0 4px;position:relative}
+.calbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--a),var(--accent));transition:width .08s}
+.calbar.b i{background:linear-gradient(90deg,var(--b),#fb7185)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600}
+.bilan{position:absolute;inset:0;overflow:auto;padding:18px 22px;display:none}
+.bilan.show{display:block}
+.bilan h2{margin:0 0 4px}
+.act{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin:12px 0}
+.act h4{margin:0 0 6px;display:flex;justify-content:space-between;gap:10px}
+.act canvas{width:100%;height:140px;display:block;margin:8px 0}
+.pill{font-size:12px;padding:3px 8px;border-radius:8px;background:var(--panel2);color:var(--muted);font-weight:600}
+.log{font:12px/1.4 ui-monospace,monospace;background:#050a14;border-radius:10px;padding:10px;height:200px;overflow:auto;white-space:pre-wrap;color:#9fb3d9}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:#1e293b;border:1px solid var(--line);padding:12px 18px;border-radius:14px;z-index:30;transition:transform .3s;max-width:90vw}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.adj{position:absolute;left:14px;bottom:14px;z-index:4;display:none;gap:6px;align-items:center;background:#111a2ce6;border:1px solid var(--accent);border-radius:14px;padding:6px 8px}
+.adj.show{display:flex}.adj b{min-width:70px;text-align:center;font-size:20px;color:var(--accent)}.adj button{min-height:44px;font-size:18px;font-weight:800;padding:6px 14px}
+.full{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 30% 20%,#16213a,#0b1220 70%)}
+.full.show{display:flex}.sbox{max-width:560px;width:100%;text-align:center}.sbox .bb{display:block;width:100%;font-size:20px;padding:18px;margin:10px 0;border-radius:16px;min-height:60px}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:16px auto}.pinpad button{font-size:26px;padding:16px 0}
+.pindots{font-size:34px;letter-spacing:12px;min-height:44px}
+.cbar{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:35;background:#3a2c08;border:1px solid var(--warn);padding:8px 12px;border-radius:12px;display:none;align-items:center;gap:10px;flex-wrap:wrap;max-width:94vw;box-shadow:0 6px 24px #000a}
+.cbar.ok{background:#0e3320;border-color:var(--ok)}.cbar.err{background:#3a1012;border-color:var(--bad)}.cbar button{min-height:36px;padding:4px 12px;font-size:14px}
+@media (max-width:1000px){main{grid-template-columns:1fr 270px}.patient{max-width:140px}.logo span{display:none}}
+@media (orientation:portrait) and (max-width:699px){main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:1px solid var(--line);max-height:40vh}}
+@media (orientation:portrait) and (min-width:700px){main{grid-template-columns:1fr 280px}aside{padding:12px}aside .seg{flex-wrap:wrap}aside .seg button{padding:8px 6px;font-size:13px;flex:1 1 30%}}
+@media (max-width:640px){
+  header{flex-wrap:wrap;gap:6px;padding:6px 8px}.logo span{display:none}.patient{max-width:none;flex:1;min-width:90px}.spacer{display:none}
+  .chip{padding:4px 6px 4px 8px;min-height:40px;gap:6px}.chip .sub{display:none}.chip .nm{font-size:12px}.chip button{padding:4px 8px;font-size:12px;min-height:32px}
+  nav{padding:6px 8px;gap:4px}nav button{padding:8px 10px;font-size:14px}nav .right button{padding:8px 10px;min-height:40px}
+  main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:1px solid var(--line);max-height:42vh;padding:10px}
+  .hold{width:88px;height:88px;font-size:12px;right:10px;bottom:10px}.adj{left:8px;bottom:8px}.adj b{font-size:16px;min-width:56px}
+  .modal{padding:16px}.calbig{font-size:60px}.banner{font-size:12px}
+}
+body.focus aside,body.focus nav{display:none!important}body.focus .app{grid-template-rows:auto 1fr!important}body.focus main{grid-template-columns:1fr!important;grid-template-rows:1fr!important}
+#runBar{position:absolute;right:14px;bottom:14px;z-index:6;display:none;gap:8px}#runBar button{min-height:56px;font-size:18px;font-weight:700;padding:10px 20px;background:#16213a;border:1px solid var(--line)}#runBar button.danger{background:#3a1420;color:#ffb3c1;border-color:#f43f5e}#runBar button.primary{background:var(--accent);color:#04201c;border-color:var(--accent)}
+body.focus .hold{bottom:90px}
+@media print{
+  body{background:#fff;color:#000;overflow:visible}
+  header,nav,aside,canvas#cv,.banner,.hold,.toast,.noprint{display:none!important}
+  .app,main,.stage{display:block;height:auto}
+  .bilan{display:block!important;position:static;color:#000}
+  .act{border:1px solid #999;background:#fff;break-inside:avoid}
+  th,td{border-color:#ccc}.muted,th{color:#444}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo bpLogo"><img src="../shared/logo.png" alt=""><span>MYOFEED</span></div>
+    <input id="patient" class="patient" type="text" placeholder="Patient (initiales)" autocomplete="off">
+    <div class="spacer"></div>
+    <div class="chip" id="chipA"><div class="dot"></div><div><div class="nm">A · <span data-lbl>Capteur A</span></div><div class="sub" data-sub>déconnecté</div></div><button data-act="conn">Connecter</button></div>
+    <div class="chip" id="chipB"><div class="dot"></div><div><div class="nm">B · <span data-lbl>Capteur B</span></div><div class="sub" data-sub>optionnel</div></div><button data-act="conn">Connecter</button></div>
+  </header>
+  <nav id="nav">
+    <button data-mode="series" class="active">Séance</button>
+    <button data-mode="calib">Évaluation</button>
+    <button data-mode="ami">⚡ AMI</button>
+    <button data-mode="gauge">Direct</button>
+    <button data-mode="bilan">Historique</button>
+    <button data-mode="protos">Protocoles</button>
+    <button data-act="settings">⚙ Réglages</button>
+    <div class="right">
+      <button id="btnCal" class="primary" style="display:none">Calibrer CMV</button>
+      <button id="btnFs" class="ghost" title="Plein écran">⛶</button>
+      <button id="btnSet" class="ghost" title="Réglages" style="display:none">⚙</button>
+    </div>
+  </nav>
+  <main>
+    <div class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="banner" id="banner" style="display:none"></div>
+      <div class="adj" id="adj"><span class="small muted" id="adjLbl">Seuil</span><button id="adjM">−5</button><b id="adjV">70 %</b><button id="adjP">+5</button></div>
+      <button class="hold" id="holdBtn">MAINTENIR<br>= contracter</button>
+      <div class="bilan" id="bilan"></div>
+    </div>
+    <aside id="aside"></aside>
+  </main>
+</div>
+
+<!-- Calibration -->
+<div class="overlay" id="calOv"><div class="modal" id="calModal"></div></div>
+<!-- Réglages -->
+<div class="overlay" id="setOv"><div class="modal" id="setModal"></div></div>
+<div class="toast" id="toast"></div>
+<div class="overlay" id="chOv"><div class="modal" id="chModal"></div></div>
+<div class="full" id="startScr"><div class="sbox">
+  <div style="font-size:34px;font-weight:900;color:var(--accent)">MYOFEED</div><p class="muted">Biofeedback EMG · muscleBAN</p>
+  <button class="primary bb" id="ssConn">🔗 Connecter le muscleBAN</button>
+  <button class="bb" id="ssReco" style="display:none">↻ Reconnecter le dernier muscleBAN</button>
+  <button class="bb ghost" id="ssDemo">🧪 Mode démo (sans capteur)</button>
+  <button class="ghost" id="ssSkip">Continuer sans capteur</button>
+  <p class="small muted" style="margin-top:16px">Le capteur est libéré automatiquement quand vous quittez l'appli ou après une période d'inactivité : l'autre tablette peut alors s'y connecter.<br>Tindeq : utilisez Isofeed (fusion prévue après les tests avec le vrai matériel).</p>
+  <p class="small" id="ssInfo"></p></div></div>
+<div class="full" id="lockScr"><div class="sbox"><div style="font-size:30px;font-weight:900;color:var(--accent)">🔒 MYOFEED</div><p class="muted" id="pinTitle">Code d'accès</p><div class="pindots" id="pinDots"></div><div class="pinpad" id="pinPad"></div><p class="small" id="pinMsg" style="color:var(--bad)"></p></div></div>
+<div class="cbar" id="cbar"><span id="cbTxt"></span><span id="cbBtns" style="display:flex;gap:6px"></span></div>
+
+<script src="../shared/brand.js?v=12"></script>
+<script src="../shared/games.js?v=2"></script>
+<script src="../shared/sound.js?v=5"></script>
+<script src="../shared/bfstore.js?v=13"></script>
+<script>
+Promise.race([new Promise(r=>setTimeout(()=>{window.__bootLate=true;window.__step&&__step("boot trop long : démarrage sans base");r()},10000)),BF.boot("myofeed",{lsMatch:k=>k.startsWith("myofeed."),
+ split:{"myofeed.session":v=>{const arr=JSON.parse(v)||[];return {main:{nb:arr.length},items:arr.map((a,i)=>({dir:"activites",id:(a.time||i)+"_"+String(a.kind||"x"),date:a.time||Date.now(),data:a})),dirs:["activites"]};}},
+ join:{"myofeed.session":(main,items)=>JSON.stringify((items.activites||[]).sort((a,b)=>(a.time||0)-(b.time||0)))}})]).catch(e=>{window.__step&&__step("boot KO "+e.message)}).then(()=>{if(!window.BFStore)window.BFStore=localStorage;const s=document.createElement("script");s.src="app.js?v=33";s.onload=()=>{window.__appReady=true;window.__step&&__step("app");if(window.__bootLate&&window.bfDiagShow)bfDiagShow("⚠ Démarrage de secours : la mémoire de l'appli n'a pas répondu. Tu peux utiliser l'appli, mais ce que tu fais maintenant ne sera pas gardé. Copie ce diagnostic et envoie-le.")};document.body.appendChild(s);});
+</script>
+</body>
+</html>

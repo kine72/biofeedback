@@ -7,6 +7,11 @@
   if(pathParts.length&&/^index\.html$/i.test(pathParts[pathParts.length-1]))pathParts.pop();
   var app=pathParts.length?pathParts[pathParts.length-1].replace(/\.html$/i,""):"";
   var btn=null;
+  /* 17/12 : deux versions en ligne. /seance/ = version figée validée au cabinet (celle des séances) ; le reste = version d'essai, marquée « ESSAI ». */
+  var SEANCE=/\/seance\//.test(location.pathname), pre=(SEANCE?"seance-":"")+app;
+  if(!SEANCE&&app){var showB=function(){if(document.getElementById("bfEssai"))return;var b=document.createElement("div");b.id="bfEssai";b.textContent="ESSAI";b.title="Version d'essai : pour les séances, utilisez la version « séance »";
+    b.setAttribute("style","position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:2147483000;background:#f59e0b;color:#111;font:800 11px system-ui,sans-serif;letter-spacing:1px;padding:2px 10px;border-radius:0 0 8px 8px;pointer-events:none;opacity:.9");document.body.appendChild(b)};
+    if(document.body)showB();else document.addEventListener("DOMContentLoaded",showB)}
   function css(){
     var s=document.createElement("style");
     s.textContent="#bfUpd{flex:0 0 auto;align-self:center;height:auto;min-height:0;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;border-radius:9px;padding:4px 9px;font-size:16px;line-height:1.2;cursor:pointer;opacity:.75}"+
@@ -48,7 +53,7 @@
     (navigator.onLine===false?Promise.reject(0):fetch(location.pathname+"?probe="+Date.now(),{cache:"no-store"})).then(function(res){
       if(!res.ok)throw 0;
       var jobs=[];
-      if(window.caches)jobs.push(caches.keys().then(function(k){return Promise.all(k.filter(function(x){return !app||x.indexOf(app)===0}).map(function(x){return caches.delete(x)}))}));
+      if(window.caches)jobs.push(caches.keys().then(function(k){return Promise.all(k.filter(function(x){return !app||x.indexOf(pre)===0}).map(function(x){return caches.delete(x)}))}));
       if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){
         return Promise.all(rs.filter(function(r){return location.href.indexOf(r.scope)===0}).map(function(r){return r.unregister()}));
       }));

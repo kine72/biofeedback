@@ -62,6 +62,9 @@ let AC=null;
 function beep(f=880,d=0.12,v=0.25){if(!S().beep)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.type="sine";g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
 /* 09/12 : consigne rigolote si cochée dans 🔔 Sons (BFSound.line), sinon la consigne sérieuse */
 function funL(k,t){return window.BFSound&&BFSound.line?BFSound.line(k,t):t}
+/* 17/12 : version de l'appli, enregistrée dans chaque séance et évaluation, imprimée sur les PDF. Doit suivre le numéro du cache de sw.js (test de régression). */
+const APPV="Isofeed v31 (17/12/2026)";
+const appvOf=r=>r&&r.appv?r.appv:"Isofeed, version antérieure au 17/12/2026";
 function say(t){if(!S().voice||!window.speechSynthesis)return;if(window.BFSound)return BFSound.say(t);try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
 function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
 
@@ -740,7 +743,7 @@ function showReport(id){const s=DB.sessions.find(x=>x.id===id);if(!s)return;cons
      <div class="noprint" style="text-align:center"><button onclick="go('vHistory')">← Historique</button> <button class="pri" onclick="go('vSession')">Nouvelle séance</button></div>`;
   $("#vReport").innerHTML=h;$("#rNotes").onchange=e=>{s.notes=e.target.value;save()};go("vReport");}
 function setRefPost(id){const s=DB.sessions.find(x=>x.id===id);if(!s||!s.post)return;s.refOverride=s.post.best.peak;save();showReport(id);toast("Nouvelle référence enregistrée")}
-function persistSess(sess){if(!DB.sessions.includes(sess))DB.sessions.push(sess);save()}
+function persistSess(sess){if(!sess.appv)sess.appv=APPV;if(!DB.sessions.includes(sess))DB.sessions.push(sess);save()}
 function interpretFatigue(d){const a=Math.abs(d).toFixed(1);if(d<=-15)return `<b class="delta-neg">Baisse de ${a} %</b> de la CMV après l'exercice : fatigue neuromusculaire nette. Si ce n'est pas l'objectif, réduisez le volume ou l'intensité.`;
   if(d<=-5)return `<b class="delta-neg">Baisse de ${a} %</b> : fatigue modérée, cohérente avec une charge de travail réelle.`;
   if(d<5)return `<b>CMV stable (${d>0?"+":""}${d.toFixed(1)} %)</b> : pas de fatigue mesurable. La charge était peut-être légère, ou l'effet antalgique a compensé.`;
@@ -1043,8 +1046,8 @@ $("#eNew").onclick=()=>{if(hasTrials(EV.trials)&&!confirm("Vider les prises de c
 $("#eAdd").onclick=()=>evAdd(false);
 $("#eSave").onclick=()=>{if(EV.rec){toast("Arrêtez d'abord la prise");return}if(hasTrials(EV.trials))evAdd(true);const items=EV.items||[];if(!items.length){toast("Aucune mesure à enregistrer");return}
   const pt=patient();const old=EV.editId&&DB.evals.find(x=>x.id===EV.editId);
-  if(old){old.items=items;old.updated=Date.now();Object.assign(old,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});EV.editId=null;save();EV.items=[];evResetCurrent();saveDraft();toast("Rapport mis à jour");showEvalReport(old.id);return}
-  const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||"",kine:S().kine||"Vincent Brillet"};
+  if(old){old.items=items;old.updated=Date.now();old.appvUpd=APPV;Object.assign(old,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});EV.editId=null;save();EV.items=[];evResetCurrent();saveDraft();toast("Rapport mis à jour");showEvalReport(old.id);return}
+  const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||"",kine:S().kine||"Vincent Brillet",appv:APPV};
   // champs à plat du premier mouvement : compatibilité avec les anciennes versions qui relisent la sauvegarde
   Object.assign(e,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});
   DB.evals.push(e);save();EV.items=[];evResetCurrent();saveDraft();showEvalReport(e.id)};
@@ -1071,7 +1074,7 @@ function showEvalReport(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;con
     ${it.lever?`<p class="small muted">Bras de levier : ${it.lever} cm</p>`:""}${evalChartSVG(it)}
     <p class="small"><b>Forme de la meilleure prise.</b> G : ${shapeComment(s.G)||"—"}. D : ${shapeComment(s.D)||"—"}.</p>${it.notes?`<p class="small">📝 ${esc(it.notes)}</p>`:""}
     ${["G","D"].map(sd=>it.trials[sd].length?`<h4>Prises ${sd==="G"?"gauche":"droite"}</h4><table class="small"><tr><th>#</th><th>Pic</th><th>RFD 0-200</th><th>Montée 20-80</th><th>Cassures</th><th>CV plateau</th><th>Chute fin</th></tr>${it.trials[sd].map((t,i)=>`<tr style="${t.excluded?"opacity:.45":""}"><td>${i+1}${t.excluded?" (exclue)":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td><td>${t.shape?.rise!=null?t.shape.rise.toFixed(2)+" s":"—"}</td><td>${t.shape?.breaks??"—"}</td><td>${t.shape?.cv!=null?t.shape.cv.toFixed(1)+" %":"—"}</td><td>${t.shape?.drop!=null?t.shape.drop.toFixed(0)+" %":"—"}</td></tr>`).join("")}</table>`:"").join("")}</details>`}).join("");
-  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}${e.kine?` · testé par ${esc(e.kine)}`:""}${e.updated?` · complété le ${fmtDT(e.updated)}`:""}</div></div>
+  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}${e.kine?` · testé par ${esc(e.kine)}`:""}${e.updated?` · complété le ${fmtDT(e.updated)}`:""}<div class="small muted">Logiciel : ${esc(appvOf(e))}${e.appvUpd&&e.appvUpd!==e.appv?` · complément : ${esc(e.appvUpd)}`:""}</div></div></div>
    <div class="noprint" style="text-align:right;flex:3"><button class="sm" onclick="evEditOpen('${e.id}')">✏ Modifier</button> <button class="sm" onclick="evComplete('${e.id}')">➕ Ajouter des mesures</button> <button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
    <label class="noprint" style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px;margin-top:10px"><input type="checkbox" id="evPdfDet" style="width:18px;height:18px"> Inclure le détail par mouvement (courbes, RFD, forme de la montée) dans le PDF</label></div>
    ${e.cons?`<div class="card small">🗣 Consigne : ${esc(e.cons)}</div>`:""}
@@ -1121,7 +1124,7 @@ async function buildEvalPdf(e,detail){await loadJsPDF();const {jsPDF}=window.jsp
   const clean=t=>String(t).replace(/[–—]/g,"-").replace(/−/g,"-").replace(/[^\x20-\xFF]/g,"");
   const foot=()=>{d.setFontSize(8);d.setTextColor(140);d.text(clean((window.BRAND?BRAND.name+" · "+BRAND.addr+" · ":"")+"Isofeed · Tindeq Progressor"),15,290);d.setTextColor(0);d.setFontSize(10.5)};
   const need=async n=>{if(y+n>280){foot();d.addPage();y=16}};
-  let y=window.BRAND?await BRAND.pdfHeader(d,e.kine&&e.kine!=="Vincent Brillet"?{praticien:e.kine+", masseur-kinésithérapeute"}:{}):16;
+  let y=window.BRAND?await BRAND.pdfHeader(d,Object.assign(e.kine&&e.kine!=="Vincent Brillet"?{praticien:e.kine+", masseur-kinésithérapeute"}:{},{version:appvOf(e)+(e.appvUpd&&e.appvUpd!==e.appv?" · complément : "+e.appvUpd:"")})):16;
   d.setFont("helvetica","bold");d.setFontSize(16);d.text(clean("Évaluation de force isométrique"),15,y);y+=7;
   d.setFont("helvetica","normal");d.setFontSize(10.5);d.text(clean(`${pt.name} · ${fmtDT(e.date)}${bw?` · Poids : ${bw} kg`:""}${e.kine?` · Testé par : ${e.kine}`:""}`),15,y);y+=5.5;
   if(e.cons){d.text(clean("Consigne : "+e.cons),15,y,{maxWidth:180});y+=5.5}

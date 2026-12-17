@@ -186,3 +186,21 @@ test("17/12 : Isofeed Évaluation, repos entre prises sans lancement auto + comp
   assert.match(iso, /function evComplete\(id\)/); assert.match(iso, /➕ Ajouter des mesures/); assert.match(iso, /old\.items=items;old\.updated=Date\.now\(\)/);
   assert.match(read("isofeed/index.html"), /id="eRest"/);
 });
+
+test("17/12 : version de l'appli sur les rapports, alignée sur le cache du service worker", () => {
+  const num = (f, re) => (read(f).match(re) || [])[1];
+  assert.equal(num("isofeed/app.js", /const APPV="Isofeed v(\d+)/), num("isofeed/sw.js", /const C="isofeed-v(\d+)"/), "APPV Isofeed ≠ cache");
+  assert.equal(num("myofeed/app.js", /const APPV="Myofeed v(\d+)/), num("myofeed/sw.js", /const C="myofeed-v(\d+)"/), "APPV Myofeed ≠ cache");
+  assert.match(read("shared/brand.js"), /Logiciel : "\+o\.version/);
+  assert.match(read("isofeed/app.js"), /appv:APPV/); assert.match(read("myofeed/app.js"), /a\.appv=APPV/);
+});
+
+test("17/12 : version séance figée (dossier seance/, caches préfixés, badge ESSAI ailleurs)", () => {
+  const up = read("shared/update.js");
+  assert.match(up, /var SEANCE=/); assert.match(up, /x\.indexOf\(pre\)===0/);
+  assert.match(read("tools/promote_seance.py"), /seance-/);
+  const fs = require("fs"), path = require("path");
+  if (fs.existsSync(path.join(__dirname, "..", "seance"))) {
+    ["isofeed", "myofeed", "chronos", "reaction"].forEach(a => assert.match(read("seance/" + a + "/sw.js"), new RegExp('const C="seance-' + a + '-v\\d+"'), a));
+  }
+});

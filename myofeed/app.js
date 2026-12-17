@@ -490,7 +490,7 @@ const recorder = {
   end(summary){ if(!this.cur) return; const a=this.cur; this.cur=null; a.summary=summary||{}; a.duration=Math.round((perf()-a.t0)/1000);
     if(a.samples.length>12000) a.samples=a.samples.filter((_,i)=>i%Math.ceil(a.samples.length/12000)===0);
     this.addActivity(a); return a; },
-  addActivity(a){ a.patient=$("#patient").value||""; this.activities.push(a); if(this.activities.length>60) this.activities.shift(); store.set("session",this.activities); }
+  addActivity(a){ a.patient=$("#patient").value||""; a.appv=APPV; this.activities.push(a); if(this.activities.length>60) this.activities.shift(); store.set("session",this.activities); }
 };
 
 /* =====================================================================
@@ -1586,11 +1586,14 @@ function drawMini(c,a){
   g.fillStyle=print?"#333":"#8c9bbd"; g.font="11px system-ui"; g.fillText(pMax.toFixed(0)+" %",4,12); g.fillText((tMax/1000).toFixed(0)+" s",w-30,h-4);
 }
 /* ---------- Bilan en PDF (jsPDF, en-tête du cabinet) ---------- */
+/* 17/12 : version de l'appli, enregistrée dans chaque activité, imprimée sur le PDF. Doit suivre le numéro du cache de sw.js (test de régression). */
+const APPV="Myofeed v41 (17/12/2026)";
 function loadJsPDF(){ return window.jspdf?Promise.resolve():new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="../isofeed/jspdf.umd.min.js"; sc.onload=res; sc.onerror=()=>rej(new Error("jsPDF introuvable (hors ligne ?)")); document.head.appendChild(sc); }); }
 async function buildBilanPdf(){
   await loadJsPDF(); const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"});
   const C=t=>String(t??"").replace(/[–—]/g,"-").replace(/[→]/g,"->").replace(/[^\x20-\xFF]/g,"");
-  let y=window.BRAND?await BRAND.pdfHeader(d):16; const pat=$("#patient").value||"";
+  const vers=[...new Set(recorder.activities.map(a=>a.appv||"Myofeed, version antérieure au 17/12/2026"))].join(" / ")||APPV;
+  let y=window.BRAND?await BRAND.pdfHeader(d,{version:vers}):16; const pat=$("#patient").value||"";
   const np=need=>{ if(y+need>282){ d.addPage(); y=16; d.setFont("helvetica","normal"); d.setFontSize(8); d.setTextColor(145); d.text("Bilan de séance EMG · suite",15,10); d.setDrawColor(220); d.line(15,12,195,12); d.setTextColor(0); y=19; } };
   d.setFont("helvetica","bold"); d.setFontSize(15); d.text("Bilan de séance EMG",15,y); y+=6;
   d.setFont("helvetica","normal"); d.setFontSize(10.5); d.text(C((pat?pat+" · ":"")+new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})),15,y); y+=8;

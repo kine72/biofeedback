@@ -1,7 +1,7 @@
 {
  "id": "./",
- "name": "Myofeed — biofeedback EMG",
- "short_name": "Myofeed",
+ "name": "Myofeed — biofeedback EMG (essai)",
+ "short_name": "Myofeed essai",
  "start_url": "./index.html",
  "scope": "./",
  "display": "standalone",
