@@ -177,3 +177,12 @@ test("14/12 : « Ma voix » : enregistrements prioritaires sur la synthèse, exp
   assert.match(snd, /if \(t && MV\.play\(t\)\) return;/); assert.match(snd, /ma-voix-biofeedback\.json/);
   assert.match(snd, /function importFile/); assert.match(snd, /"Tirez !"/); assert.match(snd, /"Poussez !"/); assert.match(snd, /"Travail"/);
 });
+
+test("17/12 : Isofeed Évaluation, repos entre prises sans lancement auto + compléter un rapport", () => {
+  const iso = read("isofeed/app.js");
+  assert.match(iso, /evRest=\(\)=>\{const v=S\(\)\.evRest;return v==null\?20:\+v\}/);
+  const rs = iso.slice(iso.indexOf("function evRestStart"), iso.indexOf("function evRestStop"));
+  assert.ok(rs.length > 50 && !/evStart\(|evStartNow\(/.test(rs), "le repos ne doit jamais lancer la prise");
+  assert.match(iso, /function evComplete\(id\)/); assert.match(iso, /➕ Ajouter des mesures/); assert.match(iso, /old\.items=items;old\.updated=Date\.now\(\)/);
+  assert.match(read("isofeed/index.html"), /id="eRest"/);
+});

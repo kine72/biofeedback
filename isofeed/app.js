@@ -930,7 +930,10 @@ function shapeIdx(s){if(s.length<10)return{};const t0=s[0][0],t=s.map(x=>x[0]-t0
   if(hold>=1){const w=[];for(let i=i90;i<=iend;i++)w.push(sm[i]);cv=sd(w)/mean(w)*100;const last=[];for(let i=iend;i>=i90&&t[iend]-t[i]<0.5;i--)last.push(sm[i]);drop=(pk-mean(last))/pk*100}
   return{rise:i20>=0&&i80>i20?t[i80]-t[i20]:null,breaks,hold,cv,drop}}
 /* 08/12 : délai avant la mesure (3 s par défaut, 0 = immédiat) et durée (5 s par défaut, 0 = arrêt manuel), réglables et mémorisés */
-const evDelay=()=>{const v=S().evDelay;return v==null?3:+v},evDur=()=>{const v=S().evDur;return v==null?5:+v};
+const evDelay=()=>{const v=S().evDelay;return v==null?3:+v},evDur=()=>{const v=S().evDur;return v==null?5:+v},evRest=()=>{const v=S().evRest;return v==null?20:+v};
+/* 17/12 : repos entre les prises (20 s par défaut). Le compte à rebours ne lance jamais la prise : à la fin, bip + « Prêt pour la mesure », la prise attend « Démarrer ». Toucher pendant le repos = mesurer quand même. */
+function evRestStart(){evRestStop();const d=evRest();if(d<=0)return;EV.rest={end:Date.now()+d*1000};const tick=()=>{if(!EV.rest)return;const left=Math.ceil((EV.rest.end-Date.now())/1000);if(left<=0){evRestStop();beep(880,0.12);setTimeout(()=>beep(1175,0.2),160);say("Prêt pour la mesure");evGoTxt("▶ Démarrer la prise (repos terminé)","pri");$("#eGo").style.boxShadow="0 0 0 4px var(--ok,#22c55e)";return}if(left<=3)beep(660,0.06);evGoTxt("⏳ Repos "+left+" s · toucher pour mesurer quand même","");EV.rest.t=setTimeout(tick,1000)};tick()}
+function evRestStop(){if(EV.rest){clearTimeout(EV.rest.t);EV.rest=null}$("#eGo").style.boxShadow=""}
 function evGoTxt(t,cls){$("#eGo").textContent=t;$("#eGo").className=cls;$("#eGo").style.cssText="flex:3;font-size:20px;padding:16px"}
 function evStart(){if(DEV.mode==="off"){toast("Connectez le Progressor (ou mode démo)");return}
   const dl=evDelay();if(dl<=0){evStartNow();return}
@@ -950,7 +953,7 @@ function evStop(){clearInterval(EV.durT);if(!EV.rec)return;const r=recStop(EV.re
   const a=analyzePull(r);if(a.peak<1){toast("Pas de force détectée : prise ignorée");return}
   const t0=r.offsetDev??r[0][0];const tr=downsample(r.map(x=>[x[0],x[1]]),50).map(q=>[q[0]-((t0-r[0][0])),q[1]]);
   const trial=Object.assign({},a,{date:Date.now(),trace:tr,shape:shapeIdx(r),excluded:false});EV.trials[EV.side].push(trial);
-  EV.livePk=0;renderEvalLists();saveDraft();
+  EV.livePk=0;renderEvalLists();saveDraft();evRestStart();
   const best=Math.max(...EV.trials[EV.side].filter(t=>!t.excluded).map(t=>t.peak));toast(`Prise ${EV.trials[EV.side].length} : ${fmtF(a.peak)} ${uF()}${a.peak>=best?" ★ meilleure":""}`)}
 function evStats(arr,bw,lever){const inc=arr.filter(t=>!t.excluded);if(!inc.length)return null;
   const best=inc.reduce((a,b)=>b.peak>a.peak?b:a);const pk=inc.map(t=>t.peak);const mp=mean(pk);
@@ -987,16 +990,28 @@ function evalSummary(it,bw){bw=+bw||0;const G1=evStats(it.trials.G,bw,it.lever),
   if(G1&&D1){const g=G1.bestPk,d=D1.bestPk;if(it.aff==="G"){def=(d-g)/d*100;defSide="G";defLbl="Déficit G (atteint) / D (sain)"}else if(it.aff==="D"){def=(g-d)/g*100;defSide="D";defLbl="Déficit D (atteint) / G (sain)"}else{def=(Math.max(g,d)-Math.min(g,d))/Math.max(g,d)*100;defSide=g<d?"G":d<g?"D":"";defLbl="Écart côté faible / côté fort"}}
   return{G:G1,D:D1,def,defSide,defLbl,ecart:it.aff!=="G"&&it.aff!=="D"}}
 function defTxt(s,html){if(s.def==null)return"—";const v=Math.abs(s.def).toFixed(0)+" %",w=s.ecart?"Écart "+(s.defSide?s.defSide+" ":"")+v:(s.def>=0?`${s.defSide} −${v}`:`${s.defSide} +${v}`);return html?`<span class="${s.def>=10?"delta-neg":"delta-pos"}">${w}</span>`:w}
-function saveDraft(){try{BFStore.setItem(KEY+"_evdraft",JSON.stringify({pid:DB.current,items:EV.items||[],trials:EV.trials,zone:evZone(),mvt:$("#eMvt").value,lever:$("#eLever").value,aff:EV.aff,side:EV.side,notes:$("#eNotes").value}))}catch(e){}}
-function loadDraft(){try{const d=JSON.parse(BFStore.getItem(KEY+"_evdraft"));if(d&&d.pid===DB.current){EV.items=d.items||[];EV.trials=d.trials||{G:[],D:[]};setEvZone(d.zone);$("#eMvt").value=d.mvt||"";$("#eLever").value=d.lever||"";EV.aff=d.aff||"-";EV.side=d.side||"G";$("#eNotes").value=d.notes||""}else{EV.items=[];EV.trials={G:[],D:[]};setEvZone("");$("#eNotes").value=""}}catch(e){EV.items=[]}}
+function saveDraft(){try{BFStore.setItem(KEY+"_evdraft",JSON.stringify({pid:DB.current,editId:EV.editId||null,items:EV.items||[],trials:EV.trials,zone:evZone(),mvt:$("#eMvt").value,lever:$("#eLever").value,aff:EV.aff,side:EV.side,notes:$("#eNotes").value}))}catch(e){}}
+function loadDraft(){try{const d=JSON.parse(BFStore.getItem(KEY+"_evdraft"));if(d&&d.pid===DB.current){EV.editId=d.editId||null;EV.items=d.items||[];EV.trials=d.trials||{G:[],D:[]};setEvZone(d.zone);$("#eMvt").value=d.mvt||"";$("#eLever").value=d.lever||"";EV.aff=d.aff||"-";EV.side=d.side||"G";$("#eNotes").value=d.notes||""}else{EV.editId=null;EV.items=[];EV.trials={G:[],D:[]};setEvZone("");$("#eNotes").value=""}}catch(e){EV.items=[]}}
 let evDraftPid=null;
 function renderEvItems(){const it=EV.items||[],bw=+(patient()||{}).weight||0;
-  $("#eItems").style.display=it.length?"":"none";
-  $("#eItems").innerHTML=`<div class="muted small" style="margin-bottom:6px">📋 Évaluation en cours : <b style="color:var(--tx)">${it.length} mesure${it.length>1?"s":""} ajoutée${it.length>1?"s":""}</b>. Touchez une mesure pour la rouvrir et la corriger, ✕ pour la retirer.</div><div class="evchips">${it.map((x,i)=>{const s=evalSummary(x,bw);return `<span class="evchip" onclick="evReopen(${i})">${esc(x.zone)} · G <b>${s.G?fmtF(s.G.bestPk):"—"}</b> / D <b>${s.D?fmtF(s.D.bestPk):"—"}</b> ${uF()} · ${defTxt(s,true)}<span class="x" onclick="event.stopPropagation();evRemove(${i})">✕</span></span>`}).join("")}<span class="evchip cur">➕ en cours : ${esc(evZone()||"…")}</span></div>`;
-  $("#eSave").textContent=it.length?`✔ Terminer et voir le rapport (${it.length+(hasTrials(EV.trials)?1:0)} mesures)`:"✔ Terminer et voir le rapport"}
+  const ed=EV.editId&&DB.evals.find(x=>x.id===EV.editId);if(EV.editId&&!ed)EV.editId=null;
+  $("#eItems").style.display=it.length||ed?"":"none";
+  $("#eItems").innerHTML=(ed?`<div style="background:rgba(74,168,255,.12);border:1px solid var(--blue);border-radius:10px;padding:8px 10px;margin-bottom:8px">➕ <b>Complément de l'évaluation du ${fmtDT(ed.date)}</b> : ajoutez des prises ou des mouvements, puis « Terminer » met à jour ce rapport. <button class="sm" onclick="evEditCancel()">Annuler le complément</button></div>`:"")+`<div class="muted small" style="margin-bottom:6px">📋 Évaluation en cours : <b style="color:var(--tx)">${it.length} mesure${it.length>1?"s":""} ajoutée${it.length>1?"s":""}</b>. Touchez une mesure pour la rouvrir et la corriger, ✕ pour la retirer.</div><div class="evchips">${it.map((x,i)=>{const s=evalSummary(x,bw);return `<span class="evchip" onclick="evReopen(${i})">${esc(x.zone)} · G <b>${s.G?fmtF(s.G.bestPk):"—"}</b> / D <b>${s.D?fmtF(s.D.bestPk):"—"}</b> ${uF()} · ${defTxt(s,true)}<span class="x" onclick="event.stopPropagation();evRemove(${i})">✕</span></span>`}).join("")}<span class="evchip cur">➕ en cours : ${esc(evZone()||"…")}</span></div>`;
+  $("#eSave").textContent=(ed?"✔ Mettre à jour le rapport":"✔ Terminer et voir le rapport")+(it.length?` (${it.length+(hasTrials(EV.trials)?1:0)} mesures)`:"")}
+/* 17/12 : compléter un rapport déjà fait (mesures oubliées, rapport généré trop tôt, autre côté…) : ses mouvements reviennent dans l'évaluation en cours ; « Terminer » met à jour le même rapport (même date). */
+function evComplete(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;if(EV.rec){toast("Arrêtez d'abord la prise");return}
+  if(!EV.editId&&(hasTrials(EV.trials)||(EV.items||[]).length)&&!confirm("Une évaluation est en cours (non enregistrée). Elle sera remplacée par le rapport à compléter. Continuer ?"))return;
+  if(DB.current!==e.pid){DB.current=e.pid;save();try{renderPatients()}catch(_){}}
+  evDraftPid=e.pid;EV.editId=e.id;EV.items=JSON.parse(JSON.stringify(evItems(e)));evResetCurrent();const last=EV.items.at(-1)||{};setEvZone(last.zone);$("#eMvt").value=last.mvt||"";$("#eLever").value=last.lever||"";EV.aff=last.aff||"-";
+  saveDraft();go("vEval");renderEvalLists();renderEvItems();toast("Touchez un mouvement pour lui ajouter des prises, ou choisissez-en un nouveau")}
+function evEditCancel(){if(!confirm("Annuler le complément ? Le rapport reste tel qu'il était."))return;EV.editId=null;EV.items=[];evResetCurrent();saveDraft();renderEvalLists();renderEvItems()}
 function evResetCurrent(){EV.reIdx=null;EV.trials={G:[],D:[]};EV.side="G";EV.livePk=0;$("#eNotes").value=""}
 function evAdd(silent){if(!hasTrials(EV.trials)){if(!silent)toast("Aucune prise pour ce mouvement");return false}
-  EV.items=EV.items||[];const cp=JSON.parse(JSON.stringify(curItem()));if(EV.reIdx!=null&&EV.reIdx<=EV.items.length)EV.items.splice(EV.reIdx,0,cp);else EV.items.push(cp);EV.reIdx=null;const z=evZone();evResetCurrent();
+  EV.items=EV.items||[];const cp=JSON.parse(JSON.stringify(curItem()));
+  /* 17/12 : même mouvement et même position déjà dans l'évaluation (ex. complément d'un rapport : côté D ajouté) → les prises sont ajoutées à ce mouvement au lieu d'en créer un second */
+  const twin=EV.reIdx==null?EV.items.find(x=>x.zone===cp.zone&&(x.mvt||"")===(cp.mvt||"")):null;
+  if(twin){["G","D"].forEach(sd=>{twin.trials[sd]=(twin.trials[sd]||[]).concat(cp.trials[sd]||[])});if(cp.aff&&cp.aff!=="-")twin.aff=cp.aff;if(cp.lever)twin.lever=cp.lever;if(cp.notes)twin.notes=[twin.notes,cp.notes].filter(Boolean).join(" · ")}
+  else if(EV.reIdx!=null&&EV.reIdx<=EV.items.length)EV.items.splice(EV.reIdx,0,cp);else EV.items.push(cp);EV.reIdx=null;const z=evZone();evResetCurrent();
   // passe au mouvement suivant de la liste ; position, bras de levier et côté atteint sont gardés
   const k=EVMVT_ALL.indexOf(z);if(k>=0&&k<EVMVT_ALL.length-1&&!silent)setEvZone(EVMVT_ALL[k+1]);
   saveDraft();renderEvalLists();renderEvItems();if(!silent)toast(`Mesure ajoutée : ${z}. Choisissez le mouvement suivant.`);return true}
@@ -1013,10 +1028,11 @@ function renderEvalEvo(){const ev=DB.evals.filter(e=>e.pid===DB.current);const g
     const df={n:"Déficit / écart (%)",c:"#ff5a5f",dots:true,pts:arr.map((o,i)=>[i,evalSummary(o.it,o.e.weight).def]).filter(q=>q[1]!=null)};
     h+=`<h3>Évolution : ${esc(k)}</h3><div class="small muted">${arr.map((o,i)=>`${i+1} = ${fmtDate(o.e.date)}`).join(" · ")}</div>${ser.length?svgLines(ser,{xl:"évaluations",yl:rel?"N/kg":uF()}):""}${df.pts.length>1?svgLines([df],{xl:"évaluations",yl:"%",yMax:Math.max(30,...df.pts.map(q=>q[1]+5))}):""}`});
   $("#eEvo").innerHTML=h}
-$("#eGo").onclick=()=>EV.cd?evCancelCd():EV.rec?evStop():evStart();
-function evCfgInit(){try{$("#eDelay").value=evDelay();$("#eDur").value=evDur();$("#eKine").value=S().kine||"Vincent Brillet"}catch(e){}}
+$("#eGo").onclick=()=>EV.cd?evCancelCd():EV.rec?evStop():(evRestStop(),evStart());
+function evCfgInit(){try{$("#eDelay").value=evDelay();$("#eDur").value=evDur();$("#eRest").value=evRest();$("#eKine").value=S().kine||"Vincent Brillet"}catch(e){}}
 $("#eDelay").onchange=x=>{S().evDelay=Math.max(0,Math.round(+x.target.value||0));x.target.value=S().evDelay;save()};
 $("#eDur").onchange=x=>{S().evDur=Math.max(0,+x.target.value||0);x.target.value=S().evDur;save()};
+$("#eRest").onchange=x=>{S().evRest=Math.max(0,Math.min(300,Math.round(+x.target.value||0)));x.target.value=S().evRest;save()};
 $("#eKine").onchange=x=>{S().kine=x.target.value;save()};
 $("#eTare").onclick=()=>tare();
 $$("#eSide button").forEach(b=>b.onclick=()=>{if(EV.rec)return;EV.side=b.dataset.s;EV.livePk=0;renderEvalLists();saveDraft()});
@@ -1026,7 +1042,9 @@ $("#eZone").addEventListener("change",()=>renderEvItems());
 $("#eNew").onclick=()=>{if(hasTrials(EV.trials)&&!confirm("Vider les prises de ce mouvement ?"))return;evResetCurrent();saveDraft();renderEvalLists()};
 $("#eAdd").onclick=()=>evAdd(false);
 $("#eSave").onclick=()=>{if(EV.rec){toast("Arrêtez d'abord la prise");return}if(hasTrials(EV.trials))evAdd(true);const items=EV.items||[];if(!items.length){toast("Aucune mesure à enregistrer");return}
-  const pt=patient();const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||"",kine:S().kine||"Vincent Brillet"};
+  const pt=patient();const old=EV.editId&&DB.evals.find(x=>x.id===EV.editId);
+  if(old){old.items=items;old.updated=Date.now();Object.assign(old,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});EV.editId=null;save();EV.items=[];evResetCurrent();saveDraft();toast("Rapport mis à jour");showEvalReport(old.id);return}
+  const e={id:uid(),pid:DB.current,date:Date.now(),weight:+pt.weight||0,items,notes:"",cons:S().cons||"",kine:S().kine||"Vincent Brillet"};
   // champs à plat du premier mouvement : compatibilité avec les anciennes versions qui relisent la sauvegarde
   Object.assign(e,{zone:items[0].zone,mvt:items[0].mvt,lever:items[0].lever,aff:items[0].aff,trials:items[0].trials});
   DB.evals.push(e);save();EV.items=[];evResetCurrent();saveDraft();showEvalReport(e.id)};
@@ -1053,8 +1071,8 @@ function showEvalReport(id){const e=DB.evals.find(x=>x.id===id);if(!e)return;con
     ${it.lever?`<p class="small muted">Bras de levier : ${it.lever} cm</p>`:""}${evalChartSVG(it)}
     <p class="small"><b>Forme de la meilleure prise.</b> G : ${shapeComment(s.G)||"—"}. D : ${shapeComment(s.D)||"—"}.</p>${it.notes?`<p class="small">📝 ${esc(it.notes)}</p>`:""}
     ${["G","D"].map(sd=>it.trials[sd].length?`<h4>Prises ${sd==="G"?"gauche":"droite"}</h4><table class="small"><tr><th>#</th><th>Pic</th><th>RFD 0-200</th><th>Montée 20-80</th><th>Cassures</th><th>CV plateau</th><th>Chute fin</th></tr>${it.trials[sd].map((t,i)=>`<tr style="${t.excluded?"opacity:.45":""}"><td>${i+1}${t.excluded?" (exclue)":""}</td><td>${fmtF(t.peak)}</td><td>${Math.round(t.rfd200)}</td><td>${t.shape?.rise!=null?t.shape.rise.toFixed(2)+" s":"—"}</td><td>${t.shape?.breaks??"—"}</td><td>${t.shape?.cv!=null?t.shape.cv.toFixed(1)+" %":"—"}</td><td>${t.shape?.drop!=null?t.shape.drop.toFixed(0)+" %":"—"}</td></tr>`).join("")}</table>`:"").join("")}</details>`}).join("");
-  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}${e.kine?` · testé par ${esc(e.kine)}`:""}</div></div>
-   <div class="noprint" style="text-align:right;flex:3"><button class="sm" onclick="evEditOpen('${e.id}')">✏ Modifier</button> <button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
+  let h=`<div class="card"><div class="row" style="align-items:center"><div style="flex:3"><h2 style="margin:0">Évaluation de force isométrique</h2><div class="muted">${esc(pt.name)} · ${fmtDT(e.date)} · ${items.length} mouvement${items.length>1?"s":""}${bw?` · poids ${bw} kg`:""}${e.kine?` · testé par ${esc(e.kine)}`:""}${e.updated?` · complété le ${fmtDT(e.updated)}`:""}</div></div>
+   <div class="noprint" style="text-align:right;flex:3"><button class="sm" onclick="evEditOpen('${e.id}')">✏ Modifier</button> <button class="sm" onclick="evComplete('${e.id}')">➕ Ajouter des mesures</button> <button class="sm pri" onclick="shareEvalPdf('${e.id}')">📤 Envoyer le PDF</button> <button class="sm" onclick="shareEvalPdf('${e.id}',true)">⬇ PDF</button> <button class="sm bad" onclick="delEval('${e.id}')">Supprimer</button></div></div>
    <label class="noprint" style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px;margin-top:10px"><input type="checkbox" id="evPdfDet" style="width:18px;height:18px"> Inclure le détail par mouvement (courbes, RFD, forme de la montée) dans le PDF</label></div>
    ${e.cons?`<div class="card small">🗣 Consigne : ${esc(e.cons)}</div>`:""}
    <div id="evEdit"></div>

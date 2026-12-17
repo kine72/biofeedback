@@ -31,7 +31,7 @@
      (pour la tablette et le téléphone). Blanc du début et de la fin coupé à l'enregistrement, pour que « Tirez ! » tombe à l'heure. */
   var VOICE_LIST = [
     ["Commun", ["Préparez-vous", "Repos", "Relâchez", "Série terminée", "Attente nouvelle CMV", "Terminé, bravo"]],
-    ["Isofeed", ["Tirez !", "Explosez !", "Contrôle, tirez fort !"]],
+    ["Isofeed", ["Tirez !", "Explosez !", "Contrôle, tirez fort !", "Prêt pour la mesure"]],
     ["Myofeed", ["Poussez !", "Moins de 9 répétitions. Arrêt conseillé."]],
     ["Chronos", ["C'est parti", "Travail", "Repos entre séries", "Série !"]],
     ["Chronos · Tempo", ["Descends lentement", "Monte lentement", "Freine la descente", "Ramène lentement", "Relâche lentement", "Monte", "Descends", "Pousse", "Tire", "Remonte",
